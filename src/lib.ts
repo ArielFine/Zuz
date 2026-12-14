@@ -1,0 +1,75 @@
+import { createClient } from '@supabase/supabase-js'
+
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
+const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+export const configured = Boolean(url && key)
+export const supabase = createClient(url || 'http://localhost', key || 'missing')
+export const OTP_CHANNEL = (import.meta.env.VITE_OTP_CHANNEL === 'whatsapp' ? 'whatsapp' : 'sms') as 'sms' | 'whatsapp'
+
+export type Currency = 'USD' | 'ILS'
+export type Method = 'Zelle' | 'Bit' | 'Cash' | 'Bank transfer' | 'PayBox'
+export type Tier = 'circle' | 'fof' | 'new'
+export const METHODS: Method[] = ['Zelle', 'Bit', 'Cash', 'Bank transfer', 'PayBox']
+/** How each currency can move. Every swap uses one of each. */
+export const USD_METHODS: Method[] = ['Zelle', 'Bank transfer', 'Cash']
+export const ILS_METHODS: Method[] = ['Bit', 'PayBox', 'Bank transfer', 'Cash']
+export const methodFor = (c: Currency, s: { usd_method: Method; ils_method: Method }) => c === 'USD' ? s.usd_method : s.ils_method
+
+export interface Profile {
+  id: string; community_id: string; display_name: string; area: string | null
+  role: 'pending' | 'member' | 'admin' | 'banned'
+}
+export interface BoardRow {
+  id: string; user_id: string; display_name: string; want: Currency; amount: number
+  remaining: number; rate: number; usd_methods: Method[]; ils_methods: Method[]; area: string | null; note: string | null
+  visibility: 'circle' | 'all'; created_at: string; tier: Tier; mutuals: string[]; completed: number
+}
+export interface IncomingOffer {
+  id: string; request_id: string; from_user: string; display_name: string; amount: number
+  usd_method: Method; ils_method: Method; message: string | null; created_at: string; want: Currency; rate: number
+  remaining: number; tier: Tier; mutuals: string[]; completed: number
+}
+export interface Step {
+  swap_id: string; round: number; seq: number; kind: 'send' | 'confirm'; actor: string
+  amount: number; currency: Currency; receipt_path: string | null; done_at: string | null
+}
+export interface Swap {
+  id: string; request_id: string; requester: string; taker: string; want: Currency
+  requester_gets: number; taker_gets: number; rate: number; usd_method: Method; ils_method: Method; tier: Tier
+  rounds: number; first_sender: string; status: 'active' | 'done' | 'disputed' | 'cancelled'
+  created_at: string; swap_steps: Step[]
+  requester_p: { display_name: string } | null; taker_p: { display_name: string } | null
+}
+
+export const other = (c: Currency): Currency => (c === 'USD' ? 'ILS' : 'USD')
+export const conv = (amount: number, from: Currency, rate: number) =>
+  from === 'USD' ? amount * rate : amount / rate
+export const fmt = (amount: number, c: Currency) =>
+  (c === 'USD' ? '$' : '₪') + Number(amount).toLocaleString('en-US', { maximumFractionDigits: amount % 1 ? 2 : 0 })
+
+/** Turns what people type into +972… or +1… form. Returns null if it can't tell. */
+export function toE164(input: string): string | null {
+  const plus = input.trim().startsWith('+')
+  const d = input.replace(/\D/g, '')
+  if (plus) return d.length >= 8 && d.length <= 15 ? '+' + d : null
+  if (/^05\d{8}$/.test(d)) return '+972' + d.slice(1)        // Israeli mobile 05x-xxx-xxxx
+  if (/^9725\d{8}$/.test(d)) return '+' + d
+  if (/^1\d{10}$/.test(d)) return '+' + d
+  if (/^[2-9]\d{9}$/.test(d)) return '+1' + d                // US 10-digit
+  return null
+}
+
+/** Supabase errors carry the database's own message, which we write for people. */
+export function errText(e: unknown): string {
+  const m = (e as { message?: string })?.message || String(e)
+  return m.replace(/^.*?ERROR:\s*/, '')
+}
+
+export function ago(iso: string): string {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  const d = Math.floor(s / 86400)
+  return d === 1 ? 'yesterday' : `${d} days ago`
+}

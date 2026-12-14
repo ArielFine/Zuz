@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Runs the migration and scenario tests against a throwaway local Postgres database.
+# Usage: scripts/test-db.sh   (needs psql and a local Postgres you can create databases on)
+set -eo pipefail
+cd "$(dirname "$0")/.."
+DB=chalifin_test
+PSQL=${PSQL:-psql}
+$PSQL -q -c "drop database if exists $DB" postgres
+$PSQL -q -c "create database $DB" postgres
+$PSQL -q -v ON_ERROR_STOP=1 -d $DB -f supabase/tests/supabase_stub.sql
+$PSQL -q -v ON_ERROR_STOP=1 -d $DB -f supabase/migrations/0001_init.sql
+$PSQL -q -v ON_ERROR_STOP=1 -d $DB -f supabase/tests/scenario.sql -o /dev/null 2>&1 | sed "s/^psql:[^ ]* NOTICE:  //"
+echo "ALL TESTS PASSED"

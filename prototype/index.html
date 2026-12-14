@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chalifin swap board</title>
+<meta name="claude:search" content="A clickable prototype of a community board for swapping dollars and shekels between neighbours. People post requests, search in plain words, make partial offers and run each swap through a step-by-step checklist, with smaller rounds when trading with someone outside their circle. Looks like a mobile banking app on a warm limestone ground with a deep blue header. Also called a currency exchange marketplace, peer-to-peer FX board or swap tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f1e9d8,#14181f);--card:light-dark(#fffdf8,#1d232d);--ink:light-dark(#1b1f2a,#eef0f4);--mute:light-dark(#5d6372,#a3aab8);
+--line:light-dark(#e2d7c0,#2c3442);--blue:light-dark(#16325c,#0f2342);--blue2:light-dark(#e3ebf7,#22324d);--red:light-dark(#d9402a,#ff6a52);
+--ok:light-dark(#1f7a4d,#5fd39a);--okbg:light-dark(#e3f3ea,#183528);--warn:light-dark(#9a5a00,#ffc46b);--warnbg:light-dark(#fff1d6,#3a2c12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:0 16px;font-weight:500}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.p{background:var(--red);color:#fff}.s{background:var(--blue2);color:var(--ink)}.g{background:none;color:var(--ink);text-decoration:underline;padding:0 6px}
+input,select,textarea{font-size:16px;border:1.5px solid var(--line);background:var(--card);border-radius:12px;padding:10px 12px;min-height:44px;width:100%}
+header{background:var(--blue);color:#fff;padding:20px max(16px,4vw) 0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;max-width:1180px;margin:auto}
+h1{font-weight:800;font-size:clamp(32px,5vw,46px);line-height:1.05;margin:0}
+h1 small{display:block;font-size:16px;font-weight:400;opacity:.8;margin-top:6px}
+.rate{background:#ffffff1a;border-radius:14px;padding:10px 14px;text-align:right}
+.rate b{font-size:24px;font-weight:700}.rate span{display:block;font-size:13px;opacity:.75}
+nav{display:flex;gap:4px;max-width:1180px;margin:18px auto 0;overflow-x:auto}
+nav button{background:none;color:#fffc;border-radius:12px 12px 0 0;padding:0 18px}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink);font-weight:700}
+main{max-width:1180px;margin:auto;padding:20px max(16px,4vw) 48px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
+.srch{display:flex;gap:8px}.srch input{flex:1}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.chip{background:var(--card);border:1.5px solid var(--line);border-radius:99px;min-height:40px;padding:0 14px;font-size:15px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.list{display:grid;gap:12px}
+.post{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px 14px}
+.av{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff}
+.who{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.badge{font-size:13px;border-radius:99px;padding:2px 10px;font-weight:500}
+.b-circle{background:var(--okbg);color:var(--ok)}.b-fof{background:var(--blue2);color:var(--ink)}.b-new{background:var(--warnbg);color:var(--warn)}
+.amt{font-size:26px;font-weight:700;line-height:1.1;margin:6px 0 2px}
+.amt em{font-style:normal;color:var(--red)}
+.mute{color:var(--mute);font-size:14px}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.tag{font-size:13px;border:1px solid var(--line);border-radius:8px;padding:2px 8px}
+.acts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+.bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--red)}
+.why{font-size:13px;color:var(--ok);margin-top:6px}
+h2{font-size:22px;margin:0 0 10px;line-height:1.2}h3{font-size:17px;margin:0 0 6px}
+aside .card+.card{margin-top:16px}
+.tier{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.tier:first-of-type{border-top:0}
+.steps{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}
+.steps li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px;border-radius:12px;background:var(--bg)}
+.steps li.done{opacity:.7}.steps li.now{outline:2px solid var(--red)}
+.dot{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:700;background:var(--line)}
+.done .dot{background:var(--ok);color:#fff}
+.round{margin-top:14px}.round>b{font-size:14px;color:var(--mute)}
+.note{background:var(--warnbg);color:var(--ink);border-radius:12px;padding:10px 12px;font-size:15px;margin-top:10px}
+.okn{background:var(--okbg)}
+#ov{position:fixed;inset:0;background:#0008;display:none;place-items:center;padding:16px;z-index:9}
+#ov.on{display:grid}
+#dlg{background:var(--card);border-radius:20px;padding:20px;width:min(520px,100%);max-height:90vh;overflow:auto}
+label{display:block;font-size:14px;font-weight:500;margin:12px 0 4px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.checks{display:flex;flex-wrap:wrap;gap:8px}.checks label{display:flex;gap:6px;align-items:center;margin:0;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;font-weight:400}
+.checks input{width:auto;min-height:0}
+.dlgacts{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+.empty{text-align:center;padding:28px 12px;color:var(--mute)}
+.demo{font-size:13px;color:var(--mute);margin-top:10px}
+input[type=range]{padding:0;border:0;background:none}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;z-index:10;display:none}
+</style>
+</head>
+<body>
+<header>
+ <div class="top">
+  <h1>Chalifin<small>Dollars ⇄ shekels between neighbours</small></h1>
+  <div class="rate"><b id="rateTxt">₪3.62</b> per $1<span>Sample mid-market rate</span></div>
+ </div>
+ <nav role="tablist">
+  <button role="tab" id="t-board" aria-selected="true" data-v="board">Board</button>
+  <button role="tab" id="t-trades" aria-selected="false" data-v="trades">My swaps</button>
+  <button role="tab" id="t-me" aria-selected="false" data-v="me">Profile</button>
+ </nav>
+</header>
+<main id="main"></main>
+<div id="ov"><div id="dlg" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast"></div>
+<script>
+{
+const RATE=3.62, KEY='chalifin-v1', METHODS=['Zelle','Bit','Cash','Bank transfer','PayBox'];
+const COLORS=['#d9402a','#16325c','#1f7a4d','#8a4fb3','#c27a00','#2a7ea8'];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(a,c)=>c==='USD'?'$'+Math.round(a).toLocaleString():'₪'+Math.round(a).toLocaleString();
+const other=c=>c==='USD'?'ILS':'USD';
+const conv=(a,c)=>c==='USD'?a*RATE:a/RATE;
+const seed=()=>({
+ me:{name:'You',area:'Baka, Jerusalem',trades:4,methods:{Zelle:'you@email.com',Bit:'050-555-0142'},phone:true},
+ users:{
+  u1:{name:'Dina R.',area:'Katamon',circle:true,mutuals:[],trades:12},
+  u2:{name:'Avi S.',area:'German Colony',circle:true,mutuals:[],trades:7},
+  u3:{name:'Shira L.',area:'Rechavia',circle:false,mutuals:['Dina R.','Avi S.'],trades:5},
+  u4:{name:'Moshe K.',area:'Har Nof',circle:false,mutuals:['Avi S.'],trades:2},
+  u5:{name:'Yael B.',area:'Beit Shemesh',circle:false,mutuals:[],trades:0},
+  u6:{name:'Eli T.',area:'Ramot',circle:false,mutuals:[],trades:9},
+  u7:{name:'Rivka M.',area:'Baka',circle:true,mutuals:[],trades:3}},
+ posts:[
+  {id:'p1',uid:'u1',want:'ILS',amount:1800,methods:['Zelle','Bit'],area:'Katamon',note:'Paying rent, can Zelle today.',ago:'20 min',vis:'circle',filled:0,offers:[]},
+  {id:'p2',uid:'u3',want:'USD',amount:300,methods:['Bit','Cash'],area:'Rechavia',note:'Need $300 sent to my US account for a tuition payment.',ago:'1 h',vis:'all',filled:100,offers:[]},
+  {id:'p3',uid:'u5',want:'USD',amount:500,methods:['Bit','Bank transfer'],area:'Beit Shemesh',note:'Will pay shekels by Bit.',ago:'2 h',vis:'all',filled:0,offers:[]},
+  {id:'p4',uid:'u6',want:'ILS',amount:2000,methods:['Zelle','Cash'],area:'Ramot',note:'Happy to split across a few people.',ago:'3 h',vis:'all',filled:900,offers:[]},
+  {id:'p5',uid:'u2',want:'USD',amount:250,methods:['Bit','Cash','PayBox'],area:'German Colony',note:'',ago:'5 h',vis:'circle',filled:0,offers:[]},
+  {id:'p6',uid:'u4',want:'ILS',amount:1100,methods:['Zelle'],area:'Har Nof',note:'Zelle only please.',ago:'yesterday',vis:'all',filled:0,offers:[]},
+  {id:'mine1',uid:'me',want:'ILS',amount:1500,methods:['Zelle','Bit'],area:'Baka',note:'I send Zelle, you send Bit.',ago:'4 h',vis:'all',filled:0,
+   offers:[{id:'o1',from:'u6',amount:800,method:'Bit',msg:'Can do ₪800 by Bit tonight.',status:'pending'},{id:'o2',from:'u7',amount:700,method:'Bit',msg:'I\'ll take the rest!',status:'pending'}]}],
+ trades:[]
+});
+let S; try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){} if(!S||!S.posts)S=seed();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let view='board', scope='all', q='', parsed=null;
+const U=id=>id==='me'?S.me:S.users[id];
+const tier=u=>u===S.me?'circle':u.circle?'circle':u.mutuals.length?'fof':'new';
+const av=(id)=>{const u=U(id);const i=Object.keys(S.users).indexOf(id);return `<div class="av" style="background:${COLORS[(i+6)%6]}">${esc(u.name[0])}</div>`};
+const badge=u=>{const t=tier(u);
+ if(t==='circle')return '<span class="badge b-circle">In your circle</span>';
+ if(t==='fof')return `<span class="badge b-fof">Known by ${esc(u.mutuals.join(', '))}</span>`;
+ return `<span class="badge b-new">Not connected · ${u.trades} swaps</span>`};
+const toast=m=>{const t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',2600)};
+
+/* ---------- plain-language search ---------- */
+function parse(s){
+ const t=s.toLowerCase(); if(!t.trim())return null;
+ const n=t.match(/(\d[\d,]*)/); const amount=n?+n[1].replace(/,/g,''):null;
+ let cur=/\$\s*\d|\d[\d,]*\s*(usd|dollar)/.test(t)?'USD':/₪\s*\d|\d[\d,]*\s*(nis|ils|shekel|₪)/.test(t)?'ILS':
+  /\$|usd|dollar/.test(t)&&!/nis|shekel|₪/.test(t)?'USD':/nis|shekel|₪/.test(t)?'ILS':null;
+ const methods=METHODS.filter(m=>t.includes(m.toLowerCase().split(' ')[0]));
+ let want=null;
+ if(cur){ if(/(send me|need|want|get|receive|looking for)/.test(t))want=cur;
+  else if(/(have|sell|give|send you|offer|pay you)/.test(t))want=other(cur); }
+ if(!want&&methods.length){ if(methods.some(m=>['Bit','PayBox'].includes(m)))want='USD'; else if(methods.includes('Zelle'))want='ILS'; }
+ const areas=['jerusalem','katamon','baka','rechavia','german colony','har nof','ramot','beit shemesh','efrat','modiin','tel aviv'];
+ const area=areas.find(a=>t.includes(a));
+ return {amount,cur,want,methods,area};
+}
+function score(p,x){
+ let s=0,why=[];
+ if(x.want){ if(p.want!==other(x.want))return null; s+=3; why.push(`they give ${x.want==='USD'?'dollars':'shekels'}`); }
+ if(x.amount&&x.cur){ const left=p.amount-p.filled; const theirs=p.want===x.cur?left:conv(left,p.want);
+  const r=Math.min(theirs,x.amount)/Math.max(theirs,x.amount); s+=r*3; if(r>.6)why.push('amount fits'); else if(theirs>x.amount)why.push('partial offer possible'); }
+ const m=x.methods.filter(v=>p.methods.includes(v)); if(x.methods.length){ if(!m.length)s-=2; else{s+=2;why.push(m.join(' / ')+' ✓')} }
+ if(x.area&&x.area!=='jerusalem'&&p.area.toLowerCase().includes(x.area)){s+=1;why.push('same area')}
+ return {s,why};
+}
+
+/* ---------- views ---------- */
+function postCard(p){
+ const u=U(p.uid), left=p.amount-p.filled, give=other(p.want), mine=p.uid==='me';
+ const match=parsed?score(p,parsed):null;
+ return `<article class="card post">${av(p.uid)}
+ <div><div class="who"><b>${esc(u.name)}</b>${mine?'':badge(u)}<span class="mute">· ${esc(p.area)} · ${esc(p.ago)}</span></div>
+ <div class="amt">Wants <em>${fmt(left,p.want)}</em></div>
+ <div class="mute">Gives about ${fmt(conv(left,p.want),give)} at ₪${RATE}${p.filled?` · ${fmt(p.filled,p.want)} of ${fmt(p.amount,p.want)} already filled`:''}</div>
+ ${p.filled?`<div class="bar"><i style="width:${p.filled/p.amount*100}%"></i></div>`:''}
+ ${p.note?`<p style="margin:8px 0 0">${esc(p.note)}</p>`:''}
+ <div class="tags">${p.methods.map(m=>`<span class="tag">${esc(m)}</span>`).join('')}${p.vis==='circle'?'<span class="tag">Circle only</span>':''}</div>
+ ${match&&match.why.length?`<div class="why">Matches: ${esc(match.why.join(' · '))}</div>`:''}</div>
+ ${mine?'':`<div class="acts"><button class="p" data-a="take" data-id="${p.id}">Take all ${fmt(left,p.want)}</button><button class="s" data-a="offer" data-id="${p.id}">Offer part</button>${tier(u)!=='circle'?`<button class="g" data-a="know" data-id="${p.uid}">I know them</button>`:''}</div>`}
+ </article>`;
+}
+function board(){
+ parsed=parse(q);
+ let ps=S.posts.filter(p=>p.uid!=='me'&&p.filled<p.amount);
+ if(scope==='circle')ps=ps.filter(p=>tier(U(p.uid))==='circle');
+ if(scope==='fof')ps=ps.filter(p=>tier(U(p.uid))!=='new');
+ if(parsed){ ps=ps.map(p=>({p,m:score(p,parsed)})).filter(x=>x.m).sort((a,b)=>b.m.s-a.m.s).map(x=>x.p); }
+ const circleCount=S.posts.filter(p=>p.uid!=='me'&&tier(U(p.uid))==='circle'&&p.filled<p.amount).length;
+ const summary=parsed?[parsed.want?`You want ${parsed.want==='USD'?'dollars':'shekels'}`:'',parsed.amount?`around ${fmt(parsed.amount,parsed.cur||'USD')}`:'',parsed.methods.length?`via ${parsed.methods.join(' or ')}`:'',parsed.area?`near ${parsed.area}`:''].filter(Boolean).join(', '):'';
+ return `<div class="grid"><section>
+ <form class="srch" id="sf"><input id="q" aria-label="Search requests" placeholder="e.g. send me $300 for Bit or cash in Jerusalem" value="${esc(q)}"><button class="p">Search</button></form>
+ ${summary?`<p class="mute" style="margin:8px 0 0">Reading that as: ${esc(summary)}. <button class="g" data-a="clear">Clear</button></p>`:''}
+ <div class="chips">${[['circle','My circle'],['fof','Circle + friends of friends'],['all','Whole community']].map(([k,l])=>`<button class="chip" data-a="scope" data-k="${k}" aria-pressed="${scope===k}">${l}</button>`).join('')}
+ <button class="chip" data-a="new" style="margin-left:auto;background:var(--red);color:#fff;border-color:var(--red)">+ Post a request</button></div>
+ <div class="list">${ps.map(postCard).join('')||`<div class="card empty">Nothing matches here.${scope!=='all'?' <button class="g" data-a="scope" data-k="all">Search the whole community</button>':''}</div>`}</div>
+ ${scope==='circle'&&circleCount<3?'<p class="mute">Few requests in your circle right now. Widen the search to see friends of friends.</p>':''}
+ </section><aside>${safetyCard()}</aside></div>`;
+}
+function safetyCard(){
+ return `<div class="card"><h2>How a swap stays safe</h2>
+ <div class="tier"><span class="badge b-circle">Circle</span><div>People you know or vouched for. Each side ticks <b>Sent</b> and <b>Received</b>. That's it.</div></div>
+ <div class="tier"><span class="badge b-fof">Friend of friend</span><div>Swap runs in <b>2 rounds</b>. The mutual friends are named on the swap, so it's not anonymous.</div></div>
+ <div class="tier"><span class="badge b-new">Not connected</span><div><b>3 small rounds</b>, and they send first. You never have more than one round's worth at risk. First swaps capped at $250.</div></div>
+ <p class="mute" style="margin:10px 0 0">Every "Sent" needs a receipt screenshot. Every "Received" means you checked your own bank or Bit app, never their screenshot. Cash swaps happen face to face.</p></div>
+ <div class="card"><h3>Why the app doesn't hold the money</h3><p class="mute" style="margin:0">Holding funds between two people is licensed money transmission in both the US and Israel, and Zelle and Bit can't be held by an app anyway. Splitting into rounds gives most of the protection without touching anyone's money.</p></div>`;
+}
+function trades(){
+ const mine=S.posts.filter(p=>p.uid==='me');
+ const offers=mine.flatMap(p=>p.offers.filter(o=>o.status==='pending').map(o=>({p,o})));
+ return `<div class="grid"><section>
+ <h2>Offers on your requests</h2>
+ <div class="list">${offers.map(({p,o})=>{const u=U(o.from);return `<article class="card post">${av(o.from)}<div>
+  <div class="who"><b>${esc(u.name)}</b>${badge(u)}</div>
+  <div class="amt">Offers <em>${fmt(o.amount,p.want)}</em> by ${esc(o.method)}</div>
+  <div class="mute">For ${fmt(conv(o.amount,p.want),other(p.want))} from you · your request: ${fmt(p.amount-p.filled,p.want)} still open</div>
+  ${o.msg?`<p style="margin:8px 0 0">"${esc(o.msg)}"</p>`:''}</div>
+  <div class="acts"><button class="p" data-a="accept" data-p="${p.id}" data-o="${o.id}">Accept</button><button class="s" data-a="decline" data-p="${p.id}" data-o="${o.id}">Decline</button></div></article>`}).join('')||'<div class="card empty">No new offers.</div>'}</div>
+ <h2 style="margin-top:28px">Swaps in progress</h2>
+ <div class="list">${S.trades.filter(t=>!t.done).map(tradeCard).join('')||'<div class="card empty">No open swaps. Take a request on the board to start one.</div>'}</div>
+ ${S.trades.some(t=>t.done)?`<h2 style="margin-top:28px">Finished</h2><div class="list">${S.trades.filter(t=>t.done).map(t=>`<div class="card"><b>${esc(U(t.uid).name)}</b> · you sent ${fmt(t.send.amt,t.send.cur)}, got ${fmt(t.get.amt,t.get.cur)} <span class="badge b-circle">Done</span></div>`).join('')}</div>`:''}
+ </section><aside>${myRequests(mine)}</aside></div>`;
+}
+function myRequests(mine){
+ return `<div class="card"><h2>Your requests</h2>${mine.map(p=>`<div class="tier" style="grid-template-columns:minmax(0,1fr) auto"><div><b>Want ${fmt(p.amount,p.want)}</b><div class="mute">${fmt(p.filled,p.want)} filled · ${p.methods.map(esc).join(', ')}</div><div class="bar"><i style="width:${p.filled/p.amount*100}%"></i></div></div><button class="g" data-a="del" data-id="${p.id}">Remove</button></div>`).join('')||'<p class="mute">None yet.</p>'}
+ <button class="p" data-a="new" style="width:100%;margin-top:10px">+ Post a request</button></div>`;
+}
+function plan(uid,send,get,method){
+ const u=U(uid), t=tier(u), cash=method==='Cash';
+ const n=cash||t==='circle'?1:t==='fof'?2:3;
+ const theyFirst=t!=='circle'&&!(u.trades>S.me.trades&&t==='fof');
+ const rounds=Array.from({length:n},(_,i)=>({s:send.amt/n,g:get.amt/n,steps:[false,false,false,false]}));
+ return {id:'t'+Date.now(),uid,send,get,method,tier:t,cash,theyFirst,rounds,done:false};
+}
+function tradeCard(t){
+ const u=U(t.uid);
+ const lines=(r,i)=>{
+  const them=`${esc(u.name)} sends ${fmt(r.g,t.get.cur)}`, you=`You send ${fmt(r.s,t.send.cur)}`;
+  const seq=t.theyFirst?[[them,'them'],[`You confirm ${fmt(r.g,t.get.cur)} arrived`,'you'],[you,'you'],[`${esc(u.name)} confirms it arrived`,'them']]
+   :[[you,'you'],[`${esc(u.name)} confirms it arrived`,'them'],[them,'them'],[`You confirm ${fmt(r.g,t.get.cur)} arrived`,'you']];
+  const cur=r.steps.indexOf(false);
+  const prevDone=t.rounds.slice(0,i).every(x=>x.steps.every(Boolean));
+  return `<div class="round">${t.rounds.length>1?`<b>Round ${i+1} of ${t.rounds.length}</b>`:''}<ol class="steps">${seq.map(([txt,who],k)=>{
+   const done=r.steps[k], now=prevDone&&k===cur;
+   const btn=!now?'':who==='you'?`<button class="p" data-a="step" data-t="${t.id}" data-r="${i}" data-k="${k}">${k%2?'I received it':'I sent it'}</button>`
+    :`<button class="s" data-a="step" data-t="${t.id}" data-r="${i}" data-k="${k}" title="Demo only">Simulate their side</button>`;
+   return `<li class="${done?'done':now?'now':''}"><span class="dot">${done?'✓':k+1}</span><span>${txt}</span>${btn}</li>`}).join('')}</ol></div>`};
+ const why=t.cash?'Cash: meet somewhere public and count it together, so it\'s one step.'
+  :t.tier==='circle'?'In your circle: each side just ticks Sent and Received.'
+  :t.tier==='fof'?`Known by ${esc(u.mutuals.join(', '))}: 2 rounds.${t.theyFirst?' They send first.':''}`
+  :`Not connected: 3 rounds, and ${esc(u.name)} sends first. At most ${fmt(t.rounds[0].s,t.send.cur)} of yours is ever out.`;
+ return `<article class="card"><div class="who">${av(t.uid)}<div><b>${esc(u.name)}</b> ${badge(u)}<div class="mute">You send ${fmt(t.send.amt,t.send.cur)} · you get ${fmt(t.get.amt,t.get.cur)} · ${esc(t.method)}</div></div></div>
+ <div class="note ${t.tier==='circle'||t.cash?'okn':''}">${why}</div>
+ ${t.rounds.map(lines).join('')}
+ <div class="dlgacts" style="justify-content:space-between"><button class="g" data-a="report" data-t="${t.id}">Report a problem</button></div></article>`;
+}
+function me(){
+ const m=S.me;
+ return `<div class="grid"><section><div class="card"><div class="who"><div class="av" style="background:var(--blue)">Y</div><div><h2 style="margin:0">${esc(m.name)}</h2><div class="mute">${esc(m.area)} · ${m.trades} swaps done · phone verified</div></div></div>
+ <h3 style="margin-top:20px">Where you get paid</h3><p class="mute" style="margin-top:0">Shown only to the person you're swapping with, once the swap starts.</p>
+ ${METHODS.filter(x=>x!=='Cash').map(x=>`<label for="pm-${x.replace(' ','')}">${x}</label><input id="pm-${x.replace(' ','')}" data-m="${x}" value="${esc(m.methods[x]||'')}" placeholder="${x==='Zelle'?'Email or US phone':x==='Bank transfer'?'Bank, branch, account':'Israeli phone number'}">`).join('')}
+ <div class="dlgacts"><button class="p" data-a="savepm">Save</button></div></div></section>
+ <aside><div class="card"><h2>Your circle</h2>${Object.entries(S.users).filter(([,u])=>u.circle).map(([id,u])=>`<div class="tier" style="grid-template-columns:auto minmax(0,1fr) auto;align-items:center">${av(id)}<div><b>${esc(u.name)}</b><div class="mute">${esc(u.area)}</div></div><button class="g" data-a="unknow" data-id="${id}">Remove</button></div>`).join('')}
+ <p class="mute">Add people from the board with "I know them".</p></div>
+ <div class="card"><h3>Prototype data</h3><p class="mute" style="margin-top:0">Names, requests and the rate are samples. Changes are kept in this browser only.</p><button class="s" data-a="reset">Reset sample data</button></div></aside></div>`;
+}
+
+/* ---------- dialogs ---------- */
+const ov=document.getElementById('ov'), dlg=document.getElementById('dlg');
+const open=h=>{dlg.innerHTML=h;ov.classList.add('on');dlg.querySelector('input,select,button')?.focus()};
+const close=()=>ov.classList.remove('on');
+function offerDlg(p,all){
+ const u=U(p.uid), left=p.amount-p.filled, step=p.want==='USD'?10:50;
+ open(`<h2>${all?'Take':'Offer part of'} ${esc(u.name)}'s request</h2>
+ <p class="mute" style="margin-top:0">They want ${fmt(left,p.want)} and give ${p.want==='USD'?'shekels':'dollars'}.</p>
+ <label for="oa">You send them</label><input type="range" id="oa" min="${step}" max="${left}" step="${step}" value="${all?left:Math.round(left/2/step)*step}" ${all?'disabled':''}>
+ <div class="amt" id="oaT"></div>
+ <label for="om">Method</label><select id="om">${p.methods.map(m=>`<option>${esc(m)}</option>`).join('')}</select>
+ <label for="omsg">Note (optional)</label><input id="omsg" placeholder="e.g. can send tonight">
+ ${tier(u)==='new'&&conv(left,p.want)>(p.want==='USD'?250*RATE:250)?'<div class="note">First swap with someone outside your circle is capped at $250. Try a smaller part.</div>':''}
+ <div class="dlgacts"><button class="s" data-a="x">Cancel</button><button class="p" data-a="sendoffer" data-id="${p.id}">${all?'Start swap':'Send offer'}</button></div>`);
+ const upd=()=>{const v=+document.getElementById('oa').value;document.getElementById('oaT').textContent=`${fmt(v,p.want)} → you get ${fmt(conv(v,p.want),other(p.want))}`};
+ document.getElementById('oa').oninput=upd;upd();
+}
+function newDlg(){
+ open(`<h2>Post a request</h2>
+ <div class="row"><div><label for="nw">I want</label><select id="nw"><option value="ILS">Shekels</option><option value="USD">Dollars</option></select></div>
+ <div><label for="na">Amount</label><input id="na" type="number" inputmode="numeric" min="1" value="1000"></div></div>
+ <div class="mute" id="nT" style="margin-top:6px"></div>
+ <label>Methods I can use</label><div class="checks">${METHODS.map(m=>`<label><input type="checkbox" value="${m}" ${['Zelle','Bit'].includes(m)?'checked':''}>${m}</label>`).join('')}</div>
+ <label for="nn">Note</label><input id="nn" placeholder="e.g. need it by Thursday">
+ <label for="nv">Who sees it</label><select id="nv"><option value="all">Whole community (circle sees it first)</option><option value="circle">My circle only</option></select>
+ <div class="dlgacts"><button class="s" data-a="x">Cancel</button><button class="p" data-a="post">Post</button></div>`);
+ const upd=()=>{const w=document.getElementById('nw').value,a=+document.getElementById('na').value||0;document.getElementById('nT').textContent=`You'd give about ${fmt(conv(a,w),other(w))}`};
+ dlg.querySelectorAll('#nw,#na').forEach(e=>e.oninput=upd);upd();
+}
+function startTrade(p,amt,method){
+ const send={amt,cur:p.want}, get={amt:conv(amt,p.want),cur:other(p.want)};
+ p.filled+=amt; S.trades.unshift(plan(p.uid,send,get,method)); save(); go('trades'); toast('Swap started');
+}
+
+/* ---------- events ---------- */
+function render(){
+ document.getElementById('main').innerHTML=view==='board'?board():view==='trades'?trades():me();
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===view));
+ const f=document.getElementById('sf'); if(f)f.onsubmit=e=>{e.preventDefault();q=document.getElementById('q').value;render()};
+}
+function go(v){view=v;render();window.scrollTo(0,0)}
+document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)};
+ov.onclick=e=>{if(e.target===ov)close()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-a]'); if(!b)return; const a=b.dataset.a, d=b.dataset;
+ const P=id=>S.posts.find(p=>p.id===id);
+ if(a==='x')close();
+ if(a==='scope'){scope=d.k;render()}
+ if(a==='clear'){q='';render()}
+ if(a==='new')newDlg();
+ if(a==='take')offerDlg(P(d.id),true);
+ if(a==='offer')offerDlg(P(d.id),false);
+ if(a==='know'){S.users[d.id].circle=true;save();render();toast(`${S.users[d.id].name} added to your circle`)}
+ if(a==='unknow'){S.users[d.id].circle=false;save();render()}
+ if(a==='sendoffer'){const p=P(d.id),amt=+document.getElementById('oa').value,m=document.getElementById('om').value;close();
+  if(amt>=p.amount-p.filled)startTrade(p,amt,m); else{p.offers.push({id:'o'+Date.now(),from:'me',amount:amt,method:m,msg:document.getElementById('omsg').value,status:'sent'});save();toast(`Offer sent to ${U(p.uid).name}`)}}
+ if(a==='post'){const w=document.getElementById('nw').value,amt=+document.getElementById('na').value,ms=[...dlg.querySelectorAll('.checks input:checked')].map(i=>i.value);
+  if(!(amt>0)||!ms.length){toast('Add an amount and at least one method');return}
+  S.posts.unshift({id:'p'+Date.now(),uid:'me',want:w,amount:amt,methods:ms,area:'Baka',note:document.getElementById('nn').value,ago:'just now',vis:document.getElementById('nv').value,filled:0,offers:[]});
+  save();close();go('trades');toast('Request posted')}
+ if(a==='accept'){const p=P(d.p),o=p.offers.find(x=>x.id===d.o);o.status='accepted';
+  const left=p.amount-p.filled, amt=Math.min(o.amount,left);
+  p.filled+=amt; S.trades.unshift(plan(o.from,{amt:conv(amt,p.want),cur:other(p.want)},{amt,cur:p.want},o.method)); save(); render(); toast('Offer accepted, swap started')}
+ if(a==='decline'){P(d.p).offers.find(x=>x.id===d.o).status='declined';save();render()}
+ if(a==='del'){S.posts=S.posts.filter(p=>p.id!==d.id);save();render()}
+ if(a==='step'){const t=S.trades.find(x=>x.id===d.t),r=t.rounds[+d.r],k=+d.k;
+  const sending=(k===0||k===2)&&b.classList.contains('p');
+  if(sending){open(`<h2>Mark as sent</h2><p class="mute" style="margin-top:0">Add the receipt screenshot from your Zelle, Bit or bank app. The other side checks their own account before confirming.</p>
+   <label for="rc">Receipt</label><input type="file" id="rc" accept="image/*"><div class="dlgacts"><button class="s" data-a="x">Cancel</button><button class="p" data-a="sent" data-t="${t.id}" data-r="${d.r}" data-k="${k}">I sent it</button></div>`);return}
+  r.steps[k]=true; finish(t); save(); render()}
+ if(a==='sent'){const t=S.trades.find(x=>x.id===d.t);t.rounds[+d.r].steps[+d.k]=true;finish(t);save();close();render();toast('Marked as sent')}
+ if(a==='report'){open(`<h2>Report a problem</h2><p class="mute" style="margin-top:0">Your next round is paused, and the community admins see the swap history and receipts.</p><label for="rp">What happened?</label><textarea id="rp" rows="3"></textarea><div class="dlgacts"><button class="s" data-a="x">Cancel</button><button class="p" data-a="x2">Send report</button></div>`)}
+ if(a==='x2'){close();toast('Report sent to admins (demo)')}
+ if(a==='savepm'){document.querySelectorAll('[data-m]').forEach(i=>{if(i.value.trim())S.me.methods[i.dataset.m]=i.value.trim();else delete S.me.methods[i.dataset.m]});save();toast('Saved')}
+ if(a==='reset'){S=seed();save();render();toast('Sample data reset')}
+});
+function finish(t){if(t.rounds.every(r=>r.steps.every(Boolean))){t.done=true;S.me.trades++;const u=U(t.uid);u.trades++;toast('Swap complete')}}
+render();
+}
+</script>
+</body>
+</html>
