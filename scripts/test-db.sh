@@ -3,7 +3,7 @@
 # Usage: scripts/test-db.sh   (needs psql and a local Postgres you can create databases on)
 set -eo pipefail
 cd "$(dirname "$0")/.."
-DB=chalifin_test
+DB=zuz_test
 PSQL=${PSQL:-psql}
 $PSQL -q -c "drop database if exists $DB" postgres
 $PSQL -q -c "create database $DB" postgres

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { configured, Profile as P, supabase } from './lib'
+import type { Swap } from './lib'
 import { useRate } from './rate'
 import Login from './screens/Login'
 import { Join, Waiting } from './screens/Join'
@@ -8,12 +9,18 @@ import Board from './screens/Board'
 import Swaps, { canAct } from './screens/Swaps'
 import Profile from './screens/Profile'
 import Admin from './screens/Admin'
-import { rpc, useLive } from './ui'
-import type { Swap } from './lib'
+import { rpc, useLive, Wordmark } from './ui'
 
-const VIEWS = ['board', 'swaps', 'profile', 'admin'] as const
+const VIEWS = ['board', 'swaps', 'me', 'admin'] as const
 type View = typeof VIEWS[number]
 const fromHash = (): View => (VIEWS as readonly string[]).includes(location.hash.slice(1)) ? location.hash.slice(1) as View : 'board'
+
+const ICONS: Record<View, string> = {
+  board: 'M4 6h16M4 12h16M4 18h10',
+  swaps: 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4',
+  me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
+  admin: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+}
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
@@ -32,7 +39,7 @@ export default function App() {
   }, [session])
   useEffect(() => { loadProfile() }, [loadProfile])
 
-  if (!configured) return <div className="narrow card"><h2>Almost ready</h2><p>Copy <code>.env.example</code> to <code>.env.local</code> and add your Supabase project's URL and anon key. See README.md.</p></div>
+  if (!configured) return <div className="narrow"><Wordmark large /><p style={{ marginBlockStart: 20 }}>Copy <code>.env.example</code> to <code>.env.local</code> and add your Supabase project's URL and anon key. See README.md.</p></div>
   if (session === undefined || (session && profile === undefined)) return <div className="narrow empty">Loading…</div>
   if (!session) return <Login />
   if (!profile) return <Join onDone={loadProfile} />
@@ -44,39 +51,40 @@ function Main({ me, reloadMe }: { me: P; reloadMe: () => void }) {
   const [view, setView] = useState<View>(fromHash)
   const { rate, date } = useRate()
   useEffect(() => {
-    const f = () => setView(fromHash())
+    const f = () => { setView(fromHash()); window.scrollTo(0, 0) }
     addEventListener('hashchange', f)
     return () => removeEventListener('hashchange', f)
   }, [])
-  const go = (v: string) => { location.hash = v; window.scrollTo(0, 0) }
+  const go = (v: string) => { location.hash = v }
 
-  // Number of things waiting on me: new offers + swap steps that are my turn.
+  // Things waiting on me: new offers plus swap steps that are my turn.
   const { data: todo } = useLive(async () => {
     const [offers, swaps] = await Promise.all([
       rpc<unknown[]>('list_incoming_offers'),
       supabase.from('swaps').select('*, swap_steps(*)').eq('status', 'active'),
     ])
-    const mine = ((swaps.data || []) as Swap[]).filter(s => s.swap_steps.some(st => canAct(s, st, me.id))).length
-    return offers.length + mine
+    return offers.length + ((swaps.data || []) as Swap[]).filter(s => s.swap_steps.some(st => canAct(s, st, me.id))).length
   }, ['offers', 'swaps', 'swap_steps'], [me.id])
 
-  const tabs: [View, string][] = [['board', 'Board'], ['swaps', 'My swaps'], ['profile', 'Profile']]
+  const tabs: [View, string][] = [['board', 'Board'], ['swaps', 'Swaps'], ['me', 'Me']]
   if (me.role === 'admin') tabs.push(['admin', 'Admin'])
 
   return (<>
     <header>
-      <div className="top">
-        <h1>Chalifin</h1>
-        <div className="rate"><b>₪{rate.toFixed(3)}</b> per $1<span>{date ? `Mid-market, ${date}` : 'Mid-market rate'}</span></div>
+      <div className="bar">
+        <a href="#board" style={{ textDecoration: 'none' }} aria-label="Zuz, back to the board"><Wordmark /></a>
+        <nav aria-label="Main">{tabs.map(([v, l]) => (
+          <a key={v} href={`#${v}`} aria-current={view === v ? 'page' : undefined}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={ICONS[v]} /></svg>
+            {l}{v === 'swaps' && !!todo && <span className="count" aria-label={`${todo} waiting on you`}>{todo}</span>}
+          </a>))}</nav>
+        <div className="rate"><b><span className="usd">$1</span> = <span className="ils">₪{rate.toFixed(2)}</span></b><span className="date"><br />{date ? `mid-market, ${date}` : 'mid-market'}</span></div>
       </div>
-      <nav>{tabs.map(([v, l]) => (
-        <a key={v} href={`#${v}`} aria-current={view === v ? 'page' : undefined}>
-          {l}{v === 'swaps' && !!todo && <i aria-label={`${todo} waiting`}>{todo}</i>}</a>))}</nav>
     </header>
     <main>
       {view === 'board' && <Board me={me} rate={rate} go={go} />}
       {view === 'swaps' && <Swaps me={me} />}
-      {view === 'profile' && <Profile me={me} onChanged={reloadMe} />}
+      {view === 'me' && <Profile me={me} onChanged={reloadMe} />}
       {view === 'admin' && me.role === 'admin' && <Admin me={me} />}
     </main>
   </>)

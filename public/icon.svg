@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#16325c"/><path d="M136 196h208l-52-52M376 316H168l52 52" fill="none" stroke="#fff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/><circle cx="376" cy="196" r="28" fill="#d9402a"/><circle cx="136" cy="316" r="28" fill="#d9402a"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#f7f3ea"/>
+  <circle cx="256" cy="256" r="196" fill="#c4891d"/>
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#a87212" stroke-width="10"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#1b1915" stroke-opacity=".35" stroke-width="12" stroke-dasharray="20 20"/>
+  <!-- zayin (ז) from Frank Ruhl Libre, SIL Open Font License -->
+  <path transform="translate(193.40 379.34) scale(0.4160 -0.4160)" fill="#1b1915" d="M167 -4Q161 -4 154.5 -3.5Q148 -3 143 -2V6Q145 9 149.0 22.5Q153 36 144 75L119 187Q111 223 111.5 256.0Q112 289 121.0 319.5Q130 350 145 378L173 373Q169 357 166.5 324.0Q164 291 175 245L212 89Q223 42 210.0 19.0Q197 -4 167 -4ZM230 335Q229 340 225.5 345.0Q222 350 208 352L103 369Q58 377 44.0 391.0Q30 405 30 445Q30 476 37.5 505.5Q45 535 54.0 559.5Q63 584 69 597H88V584Q88 571 92.5 562.0Q97 553 119 550L204 538Q242 533 256.5 506.0Q271 479 271 441Q271 398 257.5 372.0Q244 346 239 335Z"/>
+</svg>

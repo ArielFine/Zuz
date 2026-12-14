@@ -1,4 +1,6 @@
-# Chalifin
+# Zuz
+
+A zuz is a silver coin from the Talmud, the everyday money of its time.
 
 A closed community board for swapping dollars and shekels between neighbours.
 People sign in with their phone number, join with an invite code that an admin approves,
@@ -30,7 +32,8 @@ not only in the app, so a modified app can't skip them.
 
 ```
 src/                     React web app (installable to a phone's home screen)
-  screens/               Login, Join, Board, Swaps, Profile, Admin
+  screens/               Login, Join, Board, Swaps, Profile (Me), Admin
+  styles.css             Look: shekel blue, dollar green, one brass accent; logical CSS properties for a later RTL version
   search.ts              Reads plain-language searches like "send me $300 for Bit"
 supabase/migrations/     Database tables, security rules and swap logic
 supabase/tests/          Scenario tests for the trust rules
@@ -82,12 +85,18 @@ Tests:
 ```bash
 npm test          # search and phone-number parsing
 npm run test:db   # trust rules, against a local Postgres (psql must be able to create databases)
+npx supabase db reset && npm run test:e2e   # three people sign in, join, post, search and finish a swap in a browser
 ```
+
+The browser test needs Playwright with Chromium installed (`npm i -D playwright && npx playwright install chromium`)
+and the dev server running on port 5173.
+
+Screenshots of the phone layout in light and dark mode are in `docs/screenshots/`.
 
 ## Not built yet
 
 - Notifications outside the app (WhatsApp or text when it's your turn in a swap). Inside the app,
   updates appear live and the "My swaps" tab shows a count of what's waiting on you.
-- Hebrew interface.
+- Hebrew interface. The layout already uses logical CSS properties, so it mostly needs translated text and `dir="rtl"`.
 - Admins viewing receipts when they handle a report.
 - Ratings after a swap, beyond the finished-swap count.

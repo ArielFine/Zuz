@@ -1,10 +1,10 @@
 import { FormEvent, useState } from 'react'
-import { METHODS, Method, Profile as P, supabase } from '../lib'
-import { Avatar, ErrorNote, useAction, useLive, useToast } from '../ui'
+import { ILS_METHODS, Method, Profile as P, supabase, USD_METHODS } from '../lib'
+import { ErrorNote, Initial, useAction, useLive, useToast } from '../ui'
 
 const HINT: Record<string, string> = {
-  Zelle: 'Email or US phone on your Zelle', Bit: 'Israeli phone number on your Bit',
-  PayBox: 'Israeli phone number on your PayBox', 'Bank transfer': 'Bank, branch and account number',
+  Zelle: 'Email or US phone on your Zelle', Bit: 'Israeli phone on your Bit',
+  PayBox: 'Israeli phone on your PayBox', 'Bank transfer': 'Bank, branch and account',
 }
 
 async function load(me: string) {
@@ -29,15 +29,16 @@ export default function Profile({ me, onChanged }: { me: P; onChanged: () => voi
   const [filter, setFilter] = useState('')
   const act = useAction()
   const toast = useToast()
-  if (!data) return error ? <ErrorNote error={error} /> : <div className="card empty">Loading…</div>
+  if (!data) return error ? <ErrorNote error={error} /> : <p className="empty">Loading…</p>
   const val = (m: Method) => edits[m] ?? data.handles[m] ?? ''
+  const handled = [...new Set([...USD_METHODS, ...ILS_METHODS])].filter(m => m !== 'Cash')
 
   const save = (e: FormEvent) => {
     e.preventDefault()
     act.run(async () => {
       const p = await supabase.from('profiles').update({ display_name: name.trim(), area: area.trim() || null }).eq('id', me.id)
       if (p.error) throw p.error
-      for (const m of METHODS.filter(m => m !== 'Cash')) {
+      for (const m of handled) {
         const v = val(m).trim()
         const r = v
           ? await supabase.from('payment_methods').upsert({ user_id: me.id, method: m, handle: v })
@@ -57,42 +58,40 @@ export default function Profile({ me, onChanged }: { me: P; onChanged: () => voi
   const shown = data.members.filter(m => (m.display_name + ' ' + (m.area || '')).toLowerCase().includes(filter.toLowerCase()))
     .sort((a, b) => Number(data.circle.has(b.id)) - Number(data.circle.has(a.id)))
 
-  return (
-    <div className="grid">
-      <form className="card" onSubmit={save}>
-        <div className="who"><Avatar id={me.id} name={me.display_name} /><h2 style={{ margin: 0 }}>{me.display_name}</h2></div>
-        <div className="row">
+  return (<>
+    <section>
+      <form onSubmit={save}>
+        <h2>You</h2>
+        <div className="row2">
           <div><label htmlFor="pn">Name</label><input id="pn" value={name} onChange={e => setName(e.target.value)} minLength={2} maxLength={40} required /></div>
           <div><label htmlFor="pa">Neighbourhood</label><input id="pa" value={area} onChange={e => setArea(e.target.value)} maxLength={60} /></div>
         </div>
-        <h3 style={{ marginTop: 24 }}>Where you get paid</h3>
-        <p className="mute" style={{ marginTop: 0 }}>Shown only to the person you're swapping with, while the swap is open.</p>
-        {METHODS.filter(m => m !== 'Cash').map(m => (
-          <div key={m}><label htmlFor={`pm-${m}`}>{m}</label>
-            <input id={`pm-${m}`} value={val(m)} placeholder={HINT[m]} maxLength={120}
-              onChange={e => setEdits({ ...edits, [m]: e.target.value })} /></div>))}
+        <h3 style={{ marginBlockStart: 28 }}>Where you get paid</h3>
+        <p className="mute">Shown only to the person you're swapping with, while the swap is open.</p>
+        {handled.map(m => (
+          <div key={m}><label htmlFor={`pm-${m}`}>{m} <span className={USD_METHODS.includes(m) && !ILS_METHODS.includes(m) ? 'usd' : ILS_METHODS.includes(m) && !USD_METHODS.includes(m) ? 'ils' : 'mute'}>
+            {m === 'Zelle' ? '$' : m === 'Bank transfer' ? '$ or ₪' : '₪'}</span></label>
+            <input id={`pm-${m}`} value={val(m)} placeholder={HINT[m]} maxLength={120} onChange={e => setEdits({ ...edits, [m]: e.target.value })} /></div>))}
         <ErrorNote error={act.error} />
-        <div className="dlgacts split">
-          <button type="button" className="g" onClick={() => supabase.auth.signOut()}>Sign out</button>
-          <button className="p" disabled={act.busy}>Save</button>
+        <div className="acts split">
+          <button type="button" className="link quiet" onClick={() => supabase.auth.signOut()}>Sign out</button>
+          <button className="btn" disabled={act.busy}>Save</button>
         </div>
       </form>
-      <aside>
-        <div className="card">
-          <h2>Your circle</h2>
-          <p className="mute" style={{ marginTop: 0 }}>Mark only people you know in real life. Swaps with them skip the safety rounds.</p>
-          <input aria-label="Find a member" placeholder="Find a member" value={filter} onChange={e => setFilter(e.target.value)} />
-          {shown.map(m => {
-            const inC = data.circle.has(m.id)
-            return <div className="tier line3" key={m.id}>
-              <Avatar id={m.id} name={m.display_name} />
-              <div><b>{m.display_name}</b><div className="mute">{m.area}</div></div>
-              <button className={inC ? 'g' : 's'} onClick={() => toggle(m.id, inC)} disabled={act.busy}>{inC ? 'Remove' : 'I know them'}</button>
-            </div>
-          })}
-          {!shown.length && <p className="mute">No members match.</p>}
-        </div>
-      </aside>
-    </div>
-  )
+    </section>
+    <section>
+      <h2>People you know</h2>
+      <p className="mute">Mark only people you know in real life. Swaps with them are a single round.</p>
+      <input aria-label="Find a member" placeholder="Find a member" value={filter} onChange={e => setFilter(e.target.value)} />
+      <ul className="rows">{shown.map(m => {
+        const inC = data.circle.has(m.id)
+        return <li key={m.id} className="line">
+          <Initial name={m.display_name} />
+          <div><b>{m.display_name}</b><div className="small">{inC ? '✓ You know them' : m.area}</div></div>
+          <button className={inC ? 'link quiet' : 'btn2'} onClick={() => toggle(m.id, inC)} disabled={act.busy}>{inC ? 'Remove' : 'I know them'}</button>
+        </li>
+      })}</ul>
+      {!shown.length && <p className="empty">No members match.</p>}
+    </section>
+  </>)
 }

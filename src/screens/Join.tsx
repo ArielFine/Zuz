@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { Profile, supabase } from '../lib'
-import { ErrorNote, rpc, useAction } from '../ui'
+import { ErrorNote, rpc, useAction, Wordmark } from '../ui'
 
 export function Join({ onDone }: { onDone: () => void }) {
   const invite = new URLSearchParams(location.search).get('invite') || ''
@@ -23,9 +23,12 @@ export function Join({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="narrow">
-      <h1 style={{ color: 'var(--blue)' }}>Welcome</h1>
-      <p className="mute">Chalifin is invite-only. Ask someone in your community for the invite link or code.</p>
-      <form className="card" onSubmit={submit}>
+      <Wordmark large />
+      <h1 style={{ fontSize: 30, marginBlock: '28px 8px' }}>{mode === 'join' ? 'Join your community' : 'Start a community'}</h1>
+      <p className="mute">{mode === 'join'
+        ? 'Zuz is invite-only. Use the link or code someone in your group shared.'
+        : "You'll be its admin: you approve who joins and handle any reported swaps."}</p>
+      <form onSubmit={submit}>
         {mode === 'join' ? (<>
           <label htmlFor="code">Invite code</label>
           <input id="code" value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="8 letters and numbers" required />
@@ -38,14 +41,14 @@ export function Join({ onDone }: { onDone: () => void }) {
         <label htmlFor="area">Neighbourhood (optional)</label>
         <input id="area" value={area} onChange={e => setArea(e.target.value)} placeholder="e.g. Rechavia" maxLength={60} />
         <ErrorNote error={error} />
-        <button className="p wide" disabled={busy} style={{ marginTop: 16 }}>{mode === 'join' ? 'Ask to join' : 'Create community'}</button>
+        <button className="btn wide" disabled={busy} style={{ marginBlockStart: 20 }}>{mode === 'join' ? 'Ask to join' : 'Create community'}</button>
       </form>
-      <p className="mute" style={{ textAlign: 'center' }}>
+      <div className="acts split" style={{ marginBlockStart: 24 }}>
         {mode === 'join'
-          ? <>Setting this up for your group? <button className="g" onClick={() => setMode('create')}>Start a new community</button></>
-          : <button className="g" onClick={() => setMode('join')}>I have an invite code</button>}
-      </p>
-      <p style={{ textAlign: 'center' }}><button className="g" onClick={() => supabase.auth.signOut()}>Sign out</button></p>
+          ? <button className="link quiet" onClick={() => setMode('create')}>Start a new community</button>
+          : <button className="link quiet" onClick={() => setMode('join')}>I have an invite code</button>}
+        <button className="link quiet" onClick={() => supabase.auth.signOut()}>Sign out</button>
+      </div>
     </div>
   )
 }
@@ -55,16 +58,13 @@ export function Waiting({ profile, onCheck }: { profile: Profile; onCheck: () =>
   const banned = profile.role === 'banned'
   return (
     <div className="narrow">
-      <h1 style={{ color: 'var(--blue)' }}>{banned ? 'Access removed' : 'Almost in'}</h1>
-      <div className="card">
-        <p style={{ marginTop: 0 }}>
-          {banned
-            ? 'An admin of this community has removed your access. If you think this is a mistake, contact them directly.'
-            : `Thanks, ${profile.display_name}. An admin will approve you shortly. This page updates on its own.`}
-        </p>
-        {!banned && <button className="s wide" onClick={onCheck}>Check now</button>}
-      </div>
-      <p style={{ textAlign: 'center' }}><button className="g" onClick={() => supabase.auth.signOut()}>Sign out</button></p>
+      <Wordmark large />
+      <h1 style={{ fontSize: 30, marginBlock: '28px 8px' }}>{banned ? 'Access removed' : 'Almost in'}</h1>
+      <p>{banned
+        ? 'An admin of this community removed your access. If you think this is a mistake, contact them directly.'
+        : `Thanks, ${profile.display_name}. An admin will approve you soon. This page updates on its own.`}</p>
+      {!banned && <button className="btn2 wide" onClick={onCheck} style={{ marginBlockStart: 12 }}>Check now</button>}
+      <p style={{ marginBlockStart: 24 }}><button className="link quiet" onClick={() => supabase.auth.signOut()}>Sign out</button></p>
     </div>
   )
 }

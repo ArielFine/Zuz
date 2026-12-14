@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-const KEY = 'chalifin-rate'
+const KEY = 'zuz-rate'
 const FALLBACK = { rate: 3.6, date: '' }
 
 /** Daily mid-market USD→ILS rate (European Central Bank, via frankfurter.app). */
