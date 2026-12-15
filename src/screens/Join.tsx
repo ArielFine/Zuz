@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useState } from 'react'
 import { Profile, supabase } from '../lib'
 import { ErrorNote, rpc, useAction, Wordmark } from '../ui'
 
@@ -26,7 +26,7 @@ export function Join({ onDone, suggestedName = '' }: { onDone: () => Promise<voi
       <Wordmark large />
       <h1 style={{ fontSize: 30, marginBlock: '28px 8px' }}>{mode === 'join' ? 'Join your community' : 'Start a community'}</h1>
       <p className="mute">{mode === 'join'
-        ? 'Zuz is invite-only. Use the link or code someone in your group shared.'
+        ? 'Zuz is invite-only. Use the link or code someone in your group shared. You can look around straight away; an admin approves you before your first swap.'
         : "You'll be its admin: you approve who joins and handle any reported swaps."}</p>
       <form onSubmit={submit}>
         {mode === 'join' ? (<>
@@ -41,7 +41,7 @@ export function Join({ onDone, suggestedName = '' }: { onDone: () => Promise<voi
         <label htmlFor="area">Neighbourhood (optional)</label>
         <input id="area" value={area} onChange={e => setArea(e.target.value)} placeholder="e.g. Rechavia" maxLength={60} />
         <ErrorNote error={error} />
-        <button className="btn wide" disabled={busy} style={{ marginBlockStart: 20 }}>{mode === 'join' ? 'Ask to join' : 'Create community'}</button>
+        <button className="btn wide" disabled={busy} style={{ marginBlockStart: 20 }}>{mode === 'join' ? 'Join' : 'Create community'}</button>
       </form>
       <div className="acts split" style={{ marginBlockStart: 24 }}>
         {mode === 'join'
@@ -53,17 +53,12 @@ export function Join({ onDone, suggestedName = '' }: { onDone: () => Promise<voi
   )
 }
 
-export function Waiting({ profile, onCheck }: { profile: Profile; onCheck: () => Promise<void> }) {
-  useEffect(() => { const t = setInterval(onCheck, 20000); return () => clearInterval(t) }, [onCheck])
-  const banned = profile.role === 'banned'
+export function Waiting({ profile }: { profile: Profile; onCheck: () => Promise<void> }) {
   return (
     <div className="narrow">
       <Wordmark large />
-      <h1 style={{ fontSize: 30, marginBlock: '28px 8px' }}>{banned ? 'Access removed' : 'Almost in'}</h1>
-      <p>{banned
-        ? 'An admin of this community removed your access. If you think this is a mistake, contact them directly.'
-        : `Thanks, ${profile.display_name}. An admin will approve you soon. This page updates on its own.`}</p>
-      {!banned && <button className="btn2 wide" onClick={onCheck} style={{ marginBlockStart: 12 }}>Check now</button>}
+      <h1 style={{ fontSize: 30, marginBlock: '28px 8px' }}>Access removed</h1>
+      <p>An admin of this community removed {profile.display_name}'s access. If you think this is a mistake, contact them directly.</p>
       <p style={{ marginBlockStart: 24 }}><button className="link quiet" onClick={() => supabase.auth.signOut()}>Sign out</button></p>
     </div>
   )

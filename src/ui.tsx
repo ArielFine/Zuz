@@ -1,5 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { Currency, errText, fmt, supabase, Tier } from './lib'
+import type { RealtimeChannel } from '@supabase/supabase-js'
+import { APPROVAL_MSG, Currency, errText, fmt, inviteUrl, Profile, shareMessage, supabase, Tier, whatsappLink } from './lib'
 
 /* ---------- data ---------- */
 
@@ -7,6 +8,11 @@ export async function rpc<T = unknown>(fn: string, args: Record<string, unknown>
   const { data, error } = await supabase.rpc(fn, args)
   if (error) throw error
   return data as T
+}
+
+/** Calls `fn` when a channel's database subscription becomes active. */
+export function onLive(ch: RealtimeChannel, fn: () => void) {
+  ch.on('system', {}, (p: { extension?: string; status?: string }) => { if (p?.extension === 'postgres_changes' && p?.status === 'ok') fn() })
 }
 
 /** Loads data and reloads it whenever one of the given tables changes. */
@@ -22,8 +28,15 @@ export function useLive<T>(load: () => Promise<T>, tables: string[], deps: unkno
     reload()
     const ch = supabase.channel(`live:${tables.join(',')}:${Math.random().toString(36).slice(2)}`)
     for (const table of tables) ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => reload())
+    // Changes are only streamed once the subscription is active, which can take a few seconds:
+    // load again at that moment so nothing in between is missed.
+    onLive(ch, reload)
     ch.subscribe()
-    return () => { supabase.removeChannel(ch) }
+    // Phones drop the connection while asleep: catch up when the app is back, and every minute anyway.
+    const back = () => { if (document.visibilityState === 'visible') reload() }
+    document.addEventListener('visibilitychange', back)
+    const every = window.setInterval(reload, 60000)
+    return () => { supabase.removeChannel(ch); document.removeEventListener('visibilitychange', back); clearInterval(every) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload, tables.join(','), ...deps])
   return { data, error, reload }
@@ -131,5 +144,84 @@ export function HowTrust({ onClose }: { onClose: () => void }) {
       <p className="mute" style={{ marginBlockStart: 12 }}>Zuz never holds money. You pay each other directly by Zelle, Bit, bank or cash, and tick off each step here. Outside your circle every payment needs a receipt, and either of you can report a problem to pause the swap.</p>
       <div className="acts end"><button className="btn" onClick={onClose}>Got it</button></div>
     </Dialog>
+  )
+}
+
+/* ---------- sharing ---------- */
+
+let communityInfo: Promise<{ name: string; invite_code: string }> | null = null
+const loadCommunity = () => communityInfo ??= (async () => {
+  const { data, error } = await supabase.from('communities').select('name, invite_code').single()
+  if (error) { communityInfo = null; throw error }
+  return data as { name: string; invite_code: string }
+})()
+
+const ShareIcon = () =>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></svg>
+
+/** "Share Zuz": the phone's share sheet where there is one, WhatsApp otherwise. */
+export function ShareButton({ className = 'btn2 share', label = 'Share Zuz' }: { className?: string; label?: string }) {
+  const toast = useToast()
+  const share = async () => {
+    try {
+      const c = await loadCommunity()
+      const link = inviteUrl(c.invite_code)
+      const text = shareMessage(c.name, link)
+      const phone = typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches
+      if (phone) {
+        try { await navigator.share({ title: 'Zuz', text }); return }
+        catch (e) { if ((e as Error).name === 'AbortError') return }   // closed the share sheet
+      }
+      window.open(whatsappLink(text), '_blank', 'noopener')
+    } catch (e) { toast(errText(e)) }
+  }
+  return <button className={className} onClick={share}><ShareIcon />{label}</button>
+}
+
+/* ---------- approval ---------- */
+
+interface Gate { gate: (fn: () => void) => void; ask: () => void; blocked: boolean }
+const GateCtx = createContext<Gate>({ gate: fn => fn(), ask: () => {}, blocked: false })
+/** Wrap anything that swaps, posts, offers or vouches: unverified members get the approval popup instead. */
+export const useGate = () => useContext(GateCtx)
+
+export function ApprovalGate({ me, children }: { me: Profile; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const gate = useCallback((fn: () => void) => { if (me.role === 'pending') setOpen(true); else fn() }, [me.role])
+  const ask = useCallback(() => setOpen(true), [])
+  return <GateCtx.Provider value={{ gate, ask, blocked: me.role === 'pending' }}>{children}{open && <ApprovalDialog onClose={() => setOpen(false)} />}</GateCtx.Provider>
+}
+
+function ApprovalDialog({ onClose }: { onClose: () => void }) {
+  const [sent, setSent] = useState(false)
+  const { busy, error, run } = useAction()
+  const nudge = () => run(async () => { await rpc('nudge_admins'); setSent(true) })
+  return (
+    <Dialog title="Waiting for approval" onClose={onClose}>
+      <p style={{ fontSize: 18 }}>{APPROVAL_MSG}</p>
+      {sent
+        ? <div className="tip">Done. The admins got a note from you, in the app and by email.</div>
+        : <p className="mute">Until then you can look around and set up your profile. If it's taking a while, give the admins a nudge (once a day).</p>}
+      <ErrorNote error={error} />
+      <div className="acts end">
+        {sent ? <button className="btn" onClick={onClose}>OK</button> : <>
+          <button className="btn2" onClick={onClose}>Not now</button>
+          <button className="btn" disabled={busy} onClick={nudge}>{busy ? 'Sending…' : 'Nudge the admin'}</button></>}
+      </div>
+    </Dialog>
+  )
+}
+
+export const Unverified = () => <span className="tag">unverified</span>
+
+/** A labelled on/off switch. */
+export function Switch({ id, label, hint, on, disabled, onChange }:
+  { id: string; label: string; hint?: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="switchrow">
+      <div><label htmlFor={id} style={{ margin: 0, fontSize: 16 }}>{label}</label>{hint && <div className="small">{hint}</div>}</div>
+      <button id={id} role="switch" aria-checked={on} className="switch" disabled={disabled} onClick={() => onChange(!on)}><i /></button>
+    </div>
   )
 }

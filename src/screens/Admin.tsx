@@ -1,55 +1,65 @@
-import { Currency, Method, other, Profile } from '../lib'
+import { ago, Currency, inviteUrl, Method, other, Profile } from '../lib'
 import { supabase } from '../lib'
-import { Arrow, ErrorNote, Initial, Money, rpc, useAction, useLive, useToast } from '../ui'
+import { Arrow, ErrorNote, Initial, Money, rpc, ShareButton, Unverified, useAction, useLive, useToast } from '../ui'
 
 interface Report { id: string; details: string; created_at: string; reporter_name: string; requester_name: string
   taker_name: string; want: Currency; requester_gets: number; taker_gets: number; usd_method: Method; ils_method: Method
   swap_status: string; steps_done: number; steps_total: number }
+type Person = Profile & { created_at: string }
 
 async function load() {
-  const [c, people, reports] = await Promise.all([
+  const [c, people, nudges, reports] = await Promise.all([
     supabase.from('communities').select('name, invite_code').single(),
     supabase.from('profiles').select('id, display_name, area, role, created_at').order('created_at', { ascending: false }),
+    supabase.from('nudges').select('user_id, created_at').order('created_at', { ascending: false }).limit(200),
     rpc<Report[]>('list_reports'),
   ])
-  if (c.error) throw c.error
-  if (people.error) throw people.error
-  return { c: c.data, people: people.data as (Profile & { created_at: string })[], reports }
+  for (const r of [c, people, nudges]) if (r.error) throw r.error
+  const lastNudge: Record<string, string> = {}
+  for (const n of nudges.data || []) lastNudge[n.user_id] ??= n.created_at
+  return { c: c.data!, people: people.data as Person[], lastNudge, reports }
 }
 
 export default function Admin({ me }: { me: Profile }) {
-  const { data, error, reload } = useLive(load, ['swaps'])
+  const { data, error, reload } = useLive(load, ['swaps', 'profiles', 'nudges'])
   const act = useAction()
   const toast = useToast()
   if (!data) return error ? <ErrorNote error={error} /> : <p className="empty">Loading…</p>
-  const link = `${location.origin}/?invite=${data.c.invite_code}`
-  const wa = `https://wa.me/?text=${encodeURIComponent(`Join ${data.c.name} on Zuz to swap dollars and shekels with people you know: ${link}`)}`
+  const link = inviteUrl(data.c.invite_code)
   const role = (id: string, r: string, msg: string) => act.run(async () => { await rpc('set_member_role', { p_user: id, p_role: r }); toast(msg); await reload() })
   const resolve = (id: string, o: string) => act.run(async () => { await rpc('resolve_report', { p_report: id, p_outcome: o }); toast('Report closed'); await reload() })
+  // Most recent nudge first, then newest joiner.
   const pending = data.people.filter(p => p.role === 'pending')
+    .sort((a, b) => (data.lastNudge[b.id] || '').localeCompare(data.lastNudge[a.id] || '') || b.created_at.localeCompare(a.created_at))
   const members = data.people.filter(p => p.role === 'member' || p.role === 'admin')
 
   return (<>
     <ErrorNote error={act.error} />
     <section>
+      <h2>Waiting for approval{pending.length ? ` · ${pending.length}` : ''}</h2>
+      {pending.map(p => <div key={p.id} className="waiting">
+        <div className="line" style={{ padding: 0 }}>
+          <Initial name={p.display_name} />
+          <div><b>{p.display_name}</b><Unverified />
+            <div className="small">{p.area || 'No area given'} · joined {ago(p.created_at)}</div>
+            {data.lastNudge[p.id] && <div className="small" style={{ color: 'var(--ink)' }}>Nudged you {ago(data.lastNudge[p.id])}</div>}</div>
+          <span />
+        </div>
+        <div className="acts">
+          <button className="btn" disabled={act.busy} onClick={() => role(p.id, 'member', `${p.display_name} approved`)}>Approve</button>
+          <button className="btn2" disabled={act.busy} onClick={() => role(p.id, 'banned', `${p.display_name} removed`)}>Remove</button>
+        </div>
+      </div>)}
+      {!pending.length && <p className="mute">No one is waiting. New members can look around straight away, but can't swap until you approve them. Approve only people someone in the group knows.</p>}
+    </section>
+    <section>
       <h2>Invite people to {data.c.name}</h2>
       <div className="code">{data.c.invite_code}</div>
       <p className="mute" style={{ overflowWrap: 'anywhere' }}>{link}</p>
       <div className="acts">
-        <a className="btn" href={wa} target="_blank" rel="noreferrer" style={{ display: 'inline-grid', placeItems: 'center', minBlockSize: 44, paddingInline: 20, borderRadius: 999, textDecoration: 'none', fontWeight: 500 }}>Share on WhatsApp</a>
+        <ShareButton className="btn share" label="Share invite" />
         <button className="btn2" onClick={() => navigator.clipboard.writeText(link).then(() => toast('Link copied'), () => toast('Copy failed'))}>Copy link</button>
       </div>
-    </section>
-    <section>
-      <h2>Waiting to join</h2>
-      <ul className="rows">{pending.map(p => <li key={p.id} className="line">
-        <Initial name={p.display_name} />
-        <div><b>{p.display_name}</b><div className="small">{p.area || 'No area given'} · asked {new Date(p.created_at).toLocaleDateString()}</div></div>
-        <span style={{ display: 'flex', gap: 6 }}>
-          <button className="btn" onClick={() => role(p.id, 'member', `${p.display_name} approved`)}>Approve</button>
-          <button className="link quiet" onClick={() => role(p.id, 'banned', 'Declined')}>Decline</button></span>
-      </li>)}</ul>
-      {!pending.length && <p className="mute">No one is waiting. Approve only people someone in the group can vouch for.</p>}
     </section>
     <section>
       <h2>Reported swaps</h2>

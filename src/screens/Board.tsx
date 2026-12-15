@@ -1,7 +1,7 @@
 import { FormEvent, useMemo, useState } from 'react'
 import { ago, BoardRow, conv, Currency, fmt, ILS_METHODS, Method, other, Profile, supabase, USD_METHODS } from '../lib'
 import { match, parse } from '../search'
-import { Arrow, Dialog, ErrorNote, HowTrust, Initial, Money, rpc, Trust, useAction, useLive, useToast } from '../ui'
+import { Arrow, Dialog, ErrorNote, HowTrust, Initial, Money, rpc, ShareButton, Trust, useAction, useGate, useLive, useToast } from '../ui'
 
 const sym = (c: Currency) => (c === 'USD' ? '$' : '₪')
 const round = (n: number, c: Currency) => String(Math.round(n * (c === 'USD' ? 100 : 1)) / (c === 'USD' ? 100 : 1))
@@ -18,6 +18,7 @@ export default function Board({ me, rate, go }: { me: Profile; rate: number; go:
   const [open, setOpen] = useState<BoardRow | null>(null)
   const [dlg, setDlg] = useState<{ kind: 'take' | 'offer'; row: BoardRow } | 'post' | 'how' | null>(null)
   const want = other(have)
+  const { gate } = useGate()
 
   // Typing in one amount fills the other at today's rate.
   const setFromHave = (v: string, c = have) => { setHaveAmt(v); setWantAmt(Number(v) > 0 ? round(conv(Number(v), c, rate), other(c)) : '') }
@@ -85,7 +86,7 @@ export default function Board({ me, rate, go }: { me: Profile; rate: number; go:
 
       <div className="listhead">
         <h2>{active ? (rows.length ? 'Matches' : 'No matches yet') : 'Open requests'}</h2>
-        <span className="mute">₪{rate.toFixed(2)} = $1</span>
+        <ShareButton />
       </div>
       <ErrorNote error={error} />
       {!data && !error && <p className="empty">Loading…</p>}
@@ -108,10 +109,10 @@ export default function Board({ me, rate, go }: { me: Profile; rate: number; go:
           {scope === 'circle' && <button className="link" onClick={() => setScope('all')}>Search everyone</button>}
         </div>)}
       {data && (active || !rows.length) && <div className="acts" style={{ justifyContent: 'center' }}>
-        <button className={rows.length ? 'link' : 'btn'} onClick={() => setDlg('post')}>Post this as a request</button></div>}
+        <button className={rows.length ? 'link' : 'btn'} onClick={() => gate(() => setDlg('post'))}>Post this as a request</button></div>}
       {data && !active && rows.length > 0 && <p className="mute" style={{ textAlign: 'center', marginBlockStart: 16 }}>Fill in the box above to find a match or post your own.</p>}
 
-      {open && <Details row={open} onClose={() => setOpen(null)} onPick={k => { setDlg({ kind: k, row: open }); setOpen(null) }} me={me} />}
+      {open && <Details row={open} onClose={() => setOpen(null)} onPick={k => { const row = open; setOpen(null); gate(() => setDlg({ kind: k, row })) }} me={me} />}
       {dlg === 'how' && <HowTrust onClose={() => setDlg(null)} />}
       {dlg === 'post' && <PostDialog me={me} rate={rate} draft={draft} onClose={() => setDlg(null)} onDone={() => { setDlg(null); go('swaps') }} />}
       {dlg && typeof dlg === 'object' && <OfferDialog row={dlg.row} all={dlg.kind === 'take'} onClose={() => setDlg(null)}
@@ -124,6 +125,7 @@ function Details({ row: r, me, onClose, onPick }: { row: BoardRow; me: Profile; 
   const [know, setKnow] = useState(false)
   const act = useAction()
   const toast = useToast()
+  const { blocked, ask } = useGate()
   const vouch = () => act.run(async () => {
     const { error } = await supabase.from('vouches').insert({ voucher: me.id, vouchee: r.user_id })
     if (error) throw error
@@ -145,7 +147,7 @@ function Details({ row: r, me, onClose, onPick }: { row: BoardRow; me: Profile; 
         <button className="btn2" onClick={() => onPick('offer')}>Offer part</button>
       </div>
       {r.tier !== 'circle' && (!know
-        ? <p style={{ marginBlockStart: 18 }}><button className="link quiet" onClick={() => setKnow(true)}>I know {r.display_name}</button></p>
+        ? <p style={{ marginBlockStart: 18 }}><button className="link quiet" onClick={() => blocked ? (onClose(), ask()) : setKnow(true)}>I know {r.display_name}</button></p>
         : <div className="tip">Only add people you'd hand cash to in person. Swaps with them skip the safety rounds, and people who know you will see them as a friend of a friend.
             <div className="acts"><button className="btn2" disabled={act.busy} onClick={vouch}>Yes, add to my circle</button></div></div>)}
       <ErrorNote error={act.error} />

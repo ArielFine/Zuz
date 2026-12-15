@@ -9,7 +9,8 @@ import Board from './screens/Board'
 import Swaps, { canAct } from './screens/Swaps'
 import Profile from './screens/Profile'
 import Admin from './screens/Admin'
-import { ErrorNote, rpc, useLive, Wordmark } from './ui'
+import Unsubscribe from './screens/Unsubscribe'
+import { ApprovalGate, ErrorNote, onLive, rpc, useLive, Wordmark } from './ui'
 
 const VIEWS = ['board', 'swaps', 'me', 'admin'] as const
 type View = typeof VIEWS[number]
@@ -48,12 +49,15 @@ export default function App() {
   useEffect(() => { loadProfile() }, [loadProfile])
 
   if (!configured) return <div className="narrow"><Wordmark large /><p style={{ marginBlockStart: 20 }}>Copy <code>.env.example</code> to <code>.env.local</code> and add your Supabase project's URL and anon key. See README.md.</p></div>
+  // Unsubscribe links from emails work without signing in.
+  if (new URLSearchParams(location.search).has('unsubscribe')) return <Unsubscribe />
   if (session && profileError) return <ProfileError error={profileError} onRetry={loadProfile} />
   if (session === undefined || (session && profile === undefined)) return <div className="narrow empty">Loading…</div>
   if (!session) return <Login authError={authError} />
   if (!profile) return <Join onDone={loadProfile} suggestedName={session.user.user_metadata?.full_name || session.user.user_metadata?.name || ''} />
-  if (profile.role === 'pending' || profile.role === 'banned') return <Waiting profile={profile} onCheck={loadProfile} />
-  return <Main me={profile} reloadMe={loadProfile} />
+  if (profile.role === 'banned') return <Waiting profile={profile} onCheck={loadProfile} />
+  // Unverified members get straight in; the database stops them swapping until an admin approves them.
+  return <ApprovalGate me={profile}><Main me={profile} email={session.user.email || null} reloadMe={loadProfile} /></ApprovalGate>
 }
 
 function ProfileError({ error, onRetry }: { error: string; onRetry: () => Promise<void> }) {
@@ -71,7 +75,7 @@ function ProfileError({ error, onRetry }: { error: string; onRetry: () => Promis
   )
 }
 
-function Main({ me, reloadMe }: { me: P; reloadMe: () => void }) {
+function Main({ me, email, reloadMe }: { me: P; email: string | null; reloadMe: () => void }) {
   const [view, setView] = useState<View>(fromHash)
   const { rate, date } = useRate()
   useEffect(() => {
@@ -80,6 +84,26 @@ function Main({ me, reloadMe }: { me: P; reloadMe: () => void }) {
     return () => removeEventListener('hashchange', f)
   }, [])
   const go = (v: string) => { location.hash = v }
+
+  // Pick up approval (or any change to my profile) the moment it happens.
+  useEffect(() => {
+    const ch = supabase.channel(`me:${me.id}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${me.id}` }, () => reloadMe())
+    onLive(ch, reloadMe)
+    ch.subscribe()
+    const back = () => { if (document.visibilityState === 'visible') reloadMe() }
+    document.addEventListener('visibilitychange', back)
+    return () => { supabase.removeChannel(ch); document.removeEventListener('visibilitychange', back) }
+  }, [me.id, reloadMe])
+
+  // Admins: people waiting for approval, live.
+  const isAdmin = me.role === 'admin'
+  const { data: waiting } = useLive(async () => {
+    if (!isAdmin) return [] as { id: string; display_name: string }[]
+    const { data, error } = await supabase.from('profiles').select('id, display_name').eq('role', 'pending').order('created_at', { ascending: false })
+    if (error) throw error
+    return data as { id: string; display_name: string }[]
+  }, ['profiles', 'nudges'], [isAdmin])
 
   // Things waiting on me: new offers plus swap steps that are my turn.
   const { data: todo } = useLive(async () => {
@@ -101,14 +125,18 @@ function Main({ me, reloadMe }: { me: P; reloadMe: () => void }) {
           <a key={v} href={`#${v}`} aria-current={view === v ? 'page' : undefined}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={ICONS[v]} /></svg>
             {l}{v === 'swaps' && !!todo && <span className="count" aria-label={`${todo} waiting on you`}>{todo}</span>}
+            {v === 'admin' && !!waiting?.length && <span className="count" aria-label={`${waiting.length} waiting for approval`}>{waiting.length}</span>}
           </a>))}</nav>
         <div className="rate"><b><span className="usd">$1</span> = <span className="ils">₪{rate.toFixed(2)}</span></b><span className="date"><br />{date ? `mid-market, ${date}` : 'mid-market'}</span></div>
       </div>
     </header>
     <main>
+      {view === 'board' && isAdmin && !!waiting?.length && <div className="notice" role="status">
+        <p><b>{waiting[0].display_name}</b>{waiting.length > 1 ? ` and ${waiting.length - 1} other${waiting.length > 2 ? 's' : ''}` : ''} joined and {waiting.length > 1 ? 'are' : 'is'} waiting for approval.</p>
+        <button className="btn" onClick={() => go('admin')}>Review</button></div>}
       {view === 'board' && <Board me={me} rate={rate} go={go} />}
       {view === 'swaps' && <Swaps me={me} />}
-      {view === 'me' && <Profile me={me} onChanged={reloadMe} />}
+      {view === 'me' && <Profile me={me} email={email} onChanged={reloadMe} />}
       {view === 'admin' && me.role === 'admin' && <Admin me={me} />}
     </main>
   </>)

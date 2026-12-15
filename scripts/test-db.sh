@@ -9,6 +9,9 @@ $PSQL -q -c "drop database if exists $DB" postgres
 $PSQL -q -c "create database $DB" postgres
 $PSQL -q -v ON_ERROR_STOP=1 -d $DB -f supabase/tests/supabase_stub.sql
 $PSQL -q -v ON_ERROR_STOP=1 -d $DB -f supabase/migrations/0001_init.sql
-$PSQL -q -v ON_ERROR_STOP=1 -d $DB -f supabase/migrations/0003_table_grants.sql  # 0002 needs Supabase storage
+# 0002 needs Supabase storage and 0007 needs Supabase Cron and Vault, so those two are left out here.
+for m in 0003_table_grants 0004_open_joining 0005_bank_details 0006_emails; do
+  $PSQL -q -v ON_ERROR_STOP=1 -d $DB -f supabase/migrations/$m.sql
+done
 $PSQL -q -v ON_ERROR_STOP=1 -d $DB -f supabase/tests/scenario.sql -o /dev/null 2>&1 | sed "s/^psql:[^ ]* NOTICE:  //"
 echo "ALL TESTS PASSED"

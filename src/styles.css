@@ -165,3 +165,24 @@ section + section { margin-block-start: 36px }
 .gmark { display: grid; place-items: center; inline-size: 30px; block-size: 30px; border-radius: 50%; background: #fff; flex: none }
 .or { display: flex; align-items: center; gap: 12px; color: var(--mute); font-size: 14px; margin-block: 24px 4px }
 .or::before, .or::after { content: ''; flex: 1; border-block-start: 1px solid var(--line) }
+
+/* ---------- sharing, approval, settings ---------- */
+.share { display: inline-flex; align-items: center; gap: 8px }
+.share svg { inline-size: 18px; block-size: 18px }
+.listhead .share { min-block-size: 38px; padding-inline: 14px; font-size: 15px; align-self: center }
+.tag { display: inline-block; font-size: 12px; font-weight: 500; color: var(--mute); background: var(--soft); border-radius: 999px; padding-inline: 8px; line-height: 20px; vertical-align: 1px; margin-inline-start: 6px }
+.badge { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--ink); background: color-mix(in srgb, var(--acc) 22%, var(--surface)); border-radius: 999px; padding-block: 3px; padding-inline: 10px }
+.badge::before { content: ''; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--acc) }
+.notice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-inline-start: 4px solid var(--acc); border-radius: 14px; padding-block: 12px; padding-inline: 14px; margin-block-end: 16px }
+.notice p { margin: 0 }
+.waiting { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding-block: 14px; padding-inline: 14px; margin-block-end: 10px }
+.waiting .acts { margin-block-start: 10px }
+.switchrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding-block: 12px; border-block-end: 1px solid var(--line) }
+.switch { inline-size: 52px; min-block-size: 32px; block-size: 32px; padding: 3px; border-radius: 999px; background: var(--line); display: flex; align-items: center; transition: background .15s }
+.switch i { display: block; inline-size: 26px; block-size: 26px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: translate .15s }
+.switch[aria-checked=true] { background: var(--acc) }
+.switch[aria-checked=true] i { translate: 20px 0 }
+:dir(rtl) .switch[aria-checked=true] i { translate: -20px 0 }
+.bank { border: 1px solid var(--line); border-radius: 16px; padding-block: 4px 14px; padding-inline: 14px; margin-block-start: 12px; background: var(--surface) }
+.bank legend { font-weight: 600; padding-inline: 6px }
+.unsub { text-align: center }

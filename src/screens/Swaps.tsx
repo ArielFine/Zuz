@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { ago, conv, Currency, fmt, IncomingOffer, Method, methodFor, other, Profile, Step, supabase, Swap } from '../lib'
+import { ago, bankLine, BankDetails, conv, Currency, fmt, IncomingOffer, Method, methodFor, other, Profile, Step, supabase, Swap } from '../lib'
 import { Arrow, Dialog, ErrorNote, Initial, Money, rpc, Trust, useAction, useLive, useToast } from '../ui'
 
 interface MyRequest { id: string; want: Currency; amount: number; filled: number; rate: number; usd_methods: Method[]; ils_methods: Method[]; status: string; created_at: string }
@@ -108,12 +108,15 @@ function SwapView({ s, me }: { s: Swap; me: string }) {
   const [sendAmt, sendCur] = mine ? [s.taker_gets, other(s.want)] : [s.requester_gets, s.want]
   const [getAmt, getCur] = mine ? [s.requester_gets, s.want] : [s.taker_gets, other(s.want)]
   const [handles, setHandles] = useState<{ method: Method; handle: string }[]>([])
+  const [banks, setBanks] = useState<BankDetails[]>([])
   const [all, setAll] = useState(false)
   const [dlg, setDlg] = useState<{ kind: 'send' | 'confirm'; st: Step } | 'report' | 'cancel' | null>(null)
   const toast = useToast()
 
   useEffect(() => {
     supabase.from('payment_methods').select('method, handle').eq('user_id', them).then(({ data }) => setHandles(data || []))
+    // Only the account you pay into, and only for a bank-transfer leg: the database decides.
+    supabase.from('bank_details').select('currency, holder, bank, branch, routing, account').eq('user_id', them).then(({ data }) => setBanks((data || []) as BankDetails[]))
   }, [them])
 
   const steps = [...s.swap_steps].sort((a, b) => a.round - b.round || a.seq - b.seq)
@@ -124,14 +127,17 @@ function SwapView({ s, me }: { s: Swap; me: string }) {
   const sent = steps.filter(x => x.kind === 'send' && x.actor === me && x.done_at).reduce((a, x) => a + Number(x.amount), 0)
   const got = steps.filter(x => x.kind === 'confirm' && x.actor === me && x.done_at).reduce((a, x) => a + Number(x.amount), 0)
   const anySent = steps.some(x => x.kind === 'send' && x.done_at)
-  const handleFor = (m: Method) => handles.find(h => h.method === m)?.handle
+  const handleFor = (m: Method, c?: Currency) => {
+    const b = m === 'Bank transfer' && banks.find(x => x.currency === c)
+    return b ? bankLine(b) : handles.find(h => h.method === m)?.handle
+  }
 
   const say = (st: Step, mineStep: boolean) => {
     const m = methodFor(st.currency, s)
     const amt = <Money amount={st.amount} cur={st.currency} />
     if (mineStep && st.kind === 'send') return m === 'Cash'
       ? <>Your turn: hand {amt} in cash to {name}</>
-      : <>Your turn: send {amt} to {name} by {m}{handleFor(m) && <> ({handleFor(m)})</>}</>
+      : <>Your turn: send {amt} to {name} by {m}{handleFor(m, st.currency) && <> ({handleFor(m, st.currency)})</>}</>
     if (mineStep) return <>Your turn: check that {amt} from {name} arrived{m === 'Cash' ? '' : ` in your ${m === 'Bank transfer' ? 'bank' : m}`}</>
     if (st.kind === 'send') return <>Waiting for {name} to send {amt} by {m}</>
     return <>Waiting for {name} to confirm your {amt} arrived</>
@@ -184,7 +190,7 @@ function SwapView({ s, me }: { s: Swap; me: string }) {
         </li>
       })}</ol>}
 
-      {dlg && typeof dlg === 'object' && dlg.kind === 'send' && <SendDialog s={s} st={dlg.st} name={name} handle={handleFor(methodFor(dlg.st.currency, s))} onClose={() => setDlg(null)} />}
+      {dlg && typeof dlg === 'object' && dlg.kind === 'send' && <SendDialog s={s} st={dlg.st} name={name} handle={handleFor(methodFor(dlg.st.currency, s), dlg.st.currency)} onClose={() => setDlg(null)} />}
       {dlg && typeof dlg === 'object' && dlg.kind === 'confirm' && <ConfirmDialog s={s} st={dlg.st} name={name} onClose={() => setDlg(null)} />}
       {dlg === 'report' && <ReportDialog s={s} onClose={() => setDlg(null)} />}
       {dlg === 'cancel' && <CancelDialog s={s} onClose={() => setDlg(null)} />}
@@ -217,7 +223,7 @@ function SendDialog({ s, st, name, handle, onClose }: { s: Swap; st: Step; name:
     <Dialog title="Mark as sent" onClose={onClose}>
       <form onSubmit={submit}>
         <p style={{ fontSize: 18 }}><Money amount={st.amount} cur={st.currency} className="big" /> to {name}{method === 'Cash' ? ' in cash' : <> by {method}{handle && <> at <b>{handle}</b></>}</>}</p>
-        {method !== 'Cash' && !handle && <p className="mute">{name} hasn't added {method} details yet. Ask them directly.</p>}
+        {method !== 'Cash' && !handle && <p className="mute">{name} hasn't added {method === 'Bank transfer' ? `${st.currency === 'USD' ? 'US' : 'Israeli'} bank` : method} details yet. Ask them directly.</p>}
         {method !== 'Cash' && <>
           <label htmlFor="rc">Receipt screenshot{needed ? '' : ' (optional)'}</label>
           <input id="rc" type="file" accept="image/*" onChange={e => setFile(e.target.files?.[0] || null)} />

@@ -3,7 +3,7 @@
 \set QUIET on
 
 create schema t;
-grant usage on schema t to authenticated;
+grant usage on schema t to authenticated, service_role, anon;
 create function t.as_user(u uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', u)::text, false)
 $$;
@@ -22,7 +22,7 @@ begin
   if not coalesce(cond, false) then raise exception 'FAILED: %', what; end if;
   raise notice 'ok: %', what;
 end $$;
-grant execute on all functions in schema t to authenticated;
+grant execute on all functions in schema t to authenticated, service_role, anon;
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-00000000000a'),  -- admin
@@ -36,6 +36,9 @@ insert into auth.users (id) values
 \set C '''00000000-0000-0000-0000-00000000000c'''
 \set D '''00000000-0000-0000-0000-00000000000d'''
 \set E '''00000000-0000-0000-0000-00000000000e'''
+
+-- Everyone signs in with an email address (Google), so the email rules can be checked.
+update auth.users set email = 'user-' || right(id::text, 1) || '@example.test';
 
 set role authenticated;
 
@@ -53,9 +56,11 @@ select t.as_user(:D); select join_community(:'code', 'Stranger', 'Ramot');
 select t.as_user(:E); select join_community(:'code', 'Pending', 'Talpiot');
 select t.expect_error($$select join_community('NOPE', 'x y', null)$$, 'does not match');
 
--- Pending people see nothing but themselves.
-select t.ok((select count(*) from profiles) = 1, 'pending user sees only own profile');
-select t.expect_error($$insert into requests (community_id, want, amount, rate, usd_methods, ils_methods) values (gen_random_uuid(), 'USD', 10, 3.6, '{Zelle}', '{Bit}')$$, 'row-level security');
+-- Unverified people get in straight away: they see the people in the community...
+select t.ok((select count(*) from profiles) = 5, 'unverified member sees the community and other unverified people');
+-- ...but can't post until an admin approves them.
+select t.expect_error($$insert into requests (community_id, want, amount, rate, usd_methods, ils_methods) values (my_community(), 'USD', 10, 3.6, '{Zelle}', '{Bit}')$$, 'needs admin approval');
+select t.expect_error($$insert into requests (community_id, want, amount, rate, usd_methods, ils_methods) values (gen_random_uuid(), 'USD', 10, 3.6, '{Zelle}', '{Bit}')$$, 'row-level security|needs admin approval');
 
 -- Members cannot promote themselves.
 select t.expect_error($$update profiles set role = 'admin' where id = auth.uid()$$, 'permission denied');
@@ -64,6 +69,13 @@ select t.expect_error($$select set_member_role(auth.uid(), 'admin')$$, 'Only adm
 select t.as_user(:A);
 select t.ok((select count(*) from profiles where role = 'pending') = 4, 'admin sees pending applicants');
 select set_member_role(:B, 'member'), set_member_role(:C, 'member'), set_member_role(:D, 'member');
+
+-- Each person who joined: an email to the admin, and to nobody else.
+reset role;
+select t.ok((select count(*) from email_outbox where kind = 'new_member') = 4
+        and (select bool_and(user_id = :A) from email_outbox where kind = 'new_member'),
+  'new-member emails go to the admin only, one per person');
+set role authenticated;
 
 -- Vouches: A -> B, B -> C.
 insert into vouches (voucher, vouchee) values (:A, :B);
@@ -147,6 +159,13 @@ select t.as_user(:A);
 select t.ok((select status from swaps where id = :'s1') = 'done', 'stranger swap completes');
 select t.ok(completed_swaps(:D) = 1, 'completed count goes up');
 
+-- Every "I sent it" emailed the other side: 3 to A (from D), 3 to D (from A).
+reset role;
+select t.ok((select count(*) filter (where user_id = :A) || '/' || count(*) filter (where user_id = :D)
+             from email_outbox where kind = 'money_sent' and ref = :'s1') = '3/3',
+  'money-sent emails go to the person receiving, once per payment');
+set role authenticated;
+
 -- Cancel the other swap before anything is sent: amount goes back on the board.
 select cancel_swap(:'s2');
 select t.ok((select status || filled from requests where id = :'r1') = 'open800.00', 'cancel releases the amount');
@@ -175,14 +194,186 @@ insert into requests (community_id, want, amount, rate, usd_methods, ils_methods
 select t.as_user(:B);
 select take_request(:'r3', 'Zelle', 'Bit') as s4 \gset
 select t.ok((select tier || rounds from swaps where id = :'s4') = 'circle1', 'circle swap: one round');
+select t.as_user(:B);
+update email_prefs set swaps = false;  -- B turns swap emails off
 select t.as_user(:A);
 select complete_step(:'s4', 1, 3);  -- A sends without waiting, no receipt needed
 select t.as_user(:B);
 select complete_step(:'s4', 1, 1);
+reset role;
+select t.ok((select count(*) filter (where user_id = :A) || '/' || count(*) filter (where user_id = :B)
+             from email_outbox where kind = 'money_sent' and ref = :'s4') = '1/0',
+  'no swap emails to someone who switched them off');
+
+-- "Your turn" reminders: both A and B now have to confirm. Nothing for 24 hours, then
+-- one reminder (A only: B switched swap emails off), then nothing again for a day.
+select t.ok(enqueue_reminders(now()) = 0, 'no reminder while the swap is fresh');
+select enqueue_reminders(now() + interval '25 hours') as queued \gset
+select t.ok(:queued = 1
+        and (select user_id from email_outbox where kind = 'your_turn' and ref = :'s4') = :A,
+  'reminder after 24 quiet hours, to whoever has a step');
+select t.ok(enqueue_reminders(now() + interval '30 hours') = 0, 'at most one reminder a day per swap');
+select t.ok(enqueue_reminders(now() + interval '50 hours') = 1, 'next reminder the day after');
+select t.ok((select (payload->>'action') || (payload->>'other_name') from email_outbox where kind = 'your_turn' limit 1) = 'confirmDina',
+  'reminder says what to do and with whom');
+set role authenticated;
 
 -- Banned members lose access.
 select t.as_user(:A); select set_member_role(:D, 'banned');
 select t.as_user(:D);
 select t.ok((select count(*) from list_requests()) = 0, 'banned member sees no requests');
+select t.expect_error('select nudge_admins()', 'removed your access');
+
+------------------------------------------------------------------------------
+-- Unverified members: can browse, can't do anything that moves money or trust
+------------------------------------------------------------------------------
+
+select t.as_user(:A);
+insert into requests (community_id, want, amount, rate, usd_methods, ils_methods)
+  values (my_community(), 'USD', 100, 3.6, '{Zelle}', '{Bit}') returning id as r5 \gset
+
+select t.as_user(:E);
+select t.ok((select count(*) from list_requests() where id = :'r5') = 1, 'unverified member can browse the board');
+insert into payment_methods values (:E, 'Bit', '050-555-0109');
+update profiles set area = 'Talpiot' where id = :E;
+select t.ok((select count(*) from payment_methods) = 1, 'unverified member can set up their profile');
+select t.expect_error($$insert into requests (community_id, want, amount, rate, usd_methods, ils_methods) values (my_community(), 'USD', 10, 3.6, '{Zelle}', '{Bit}')$$, 'needs admin approval');
+select t.expect_error(format($$select make_offer(%L, 20, 'Zelle', 'Bit')$$, :'r5'), 'needs admin approval');
+select t.expect_error(format($$select take_request(%L, 'Zelle', 'Bit')$$, :'r5'), 'needs admin approval');
+select t.expect_error(format($$insert into vouches (voucher, vouchee) values (%L, %L)$$, :E, :A), 'needs admin approval');
+
+-- Accepting an offer and ticking off a swap step: E is approved for a moment to get
+-- into that position, then the admin sets them back to unverified.
+select t.as_user(:A); select set_member_role(:E, 'member');
+select t.as_user(:E);
+insert into requests (community_id, want, amount, rate, usd_methods, ils_methods)
+  values (my_community(), 'USD', 50, 3.6, '{Zelle}', '{Bit}') returning id as re \gset
+select t.as_user(:B);
+insert into requests (community_id, want, amount, rate, usd_methods, ils_methods)
+  values (my_community(), 'USD', 40, 3.6, '{Zelle}', '{Bit}') returning id as rb \gset
+select make_offer(:'re', 20, 'Zelle', 'Bit') as ob \gset
+select t.as_user(:E);
+select take_request(:'rb', 'Zelle', 'Bit') as se \gset
+select t.ok((select first_sender from swaps where id = :'se') = :E, 'E sends first in their swap');
+select t.as_user(:A); select set_member_role(:E, 'pending');
+select t.as_user(:E);
+select t.expect_error(format($$select accept_offer(%L)$$, :'ob'), 'needs admin approval');
+select t.expect_error(format($$select complete_step(%L, 1, 1, %L)$$, :'se', :'se' || '/r.png'), 'needs admin approval');
+select t.as_user(:B);
+select t.expect_error(format($$select make_offer(%L, 10, 'Zelle', 'Bit')$$, :'re'), 'That person still needs admin approval|needs admin approval');
+select t.expect_error(format($$insert into vouches (voucher, vouchee) values (%L, %L)$$, :B, :E), 'row-level security');
+select t.ok((select role from profiles where id = :E) = 'pending', 'members see the unverified label');
+select t.ok((select tier || rounds from swaps where id = :'se') = 'new3', 'trust rules unchanged: new, 3 rounds');
+
+------------------------------------------------------------------------------
+-- Nudging the admins: once a day
+------------------------------------------------------------------------------
+
+select t.as_user(:E);
+select nudge_admins();
+select t.expect_error('select nudge_admins()', 'already nudged the admins today');
+select t.ok((select count(*) from nudges) = 1, 'second nudge in a day is refused');
+select t.as_user(:B);
+select t.ok((select count(*) from nudges) = 0, 'members do not see nudges');
+select t.expect_error('select nudge_admins()', 'already approved');
+select t.as_user(:A);
+select t.ok((select count(*) from nudges) = 1, 'admin sees the nudge');
+reset role;
+select t.ok((select count(*) from email_outbox where kind = 'nudge') = 1
+        and (select user_id from email_outbox where kind = 'nudge') = :A, 'nudge emails the admin');
+update nudges set created_at = now() - interval '25 hours';
+set role authenticated;
+select t.as_user(:E);
+select nudge_admins();
+select t.ok((select count(*) from nudges) = 2, 'can nudge again the next day');
+
+------------------------------------------------------------------------------
+-- Bank details: only the account the other side pays into, during a bank-transfer swap
+------------------------------------------------------------------------------
+
+select t.as_user(:A);
+select t.expect_error($$insert into bank_details (user_id, currency, holder, bank, routing, account) values (auth.uid(), 'USD', 'Avi A', 'Chase', '123', '55555')$$, 'routing_check|bank_details');
+insert into bank_details (user_id, currency, holder, bank, routing, account) values (:A, 'USD', 'Avi A', 'Chase', '021000021', '55555');
+insert into bank_details (user_id, currency, holder, bank, branch, account) values (:A, 'ILS', 'Avi A', '12 Hapoalim', '600', '123456');
+insert into requests (community_id, want, amount, rate, usd_methods, ils_methods)
+  values (my_community(), 'USD', 30, 3.6, '{"Bank transfer"}', '{Bit}') returning id as r7 \gset
+select t.as_user(:B);
+insert into bank_details (user_id, currency, holder, bank, routing, account) values (:B, 'USD', 'Dina B', 'Citi', '021000089', '77777');
+select t.ok((select count(*) from bank_details where user_id = :A) = 0, 'bank details hidden outside a swap');
+select take_request(:'r7', 'Bank transfer', 'Bit') as s7 \gset
+select t.ok((select string_agg(currency::text, ',') from bank_details where user_id = :A) = 'USD',
+  'payer sees only the account they pay into');
+select t.as_user(:A);
+select t.ok((select count(*) from bank_details where user_id = :B) = 0, 'no bank details for the Bit side');
+select t.as_user(:C);
+select t.ok((select count(*) from bank_details where user_id = :A) = 0, 'others never see bank details');
+
+------------------------------------------------------------------------------
+-- The morning update
+------------------------------------------------------------------------------
+
+reset role;
+-- The next 8:30 in Israel, and everything so far made older than a day.
+select case when (now() at time zone 'Asia/Jerusalem')::time < '08:30' then
+         (date_trunc('day', now() at time zone 'Asia/Jerusalem') + interval '8 hours 30 minutes') at time zone 'Asia/Jerusalem'
+       else (date_trunc('day', now() at time zone 'Asia/Jerusalem') + interval '1 day 8 hours 30 minutes') at time zone 'Asia/Jerusalem'
+       end as morning \gset
+update requests set created_at = :'morning'::timestamptz - interval '30 hours';
+update profiles set created_at = :'morning'::timestamptz - interval '30 hours';
+-- New overnight: an open request from A (area Baka), a circle-only one from Dina in
+-- Rechavia, and E joined (unverified).
+update requests set created_at = :'morning'::timestamptz - interval '2 hours' where id = :'r5';
+insert into requests (user_id, community_id, want, amount, rate, usd_methods, ils_methods, area, visibility, created_at)
+  values (:B, (select community_id from profiles where id = :B), 'ILS', 360, 3.6, '{Zelle}', '{Bit}', 'Rechavia', 'circle',
+          :'morning'::timestamptz - interval '1 hour');
+update profiles set created_at = :'morning'::timestamptz - interval '3 hours' where id = :E;
+update email_prefs set daily = false where user_id = :B;   -- B opted out
+
+select t.ok(enqueue_daily(:'morning'::timestamptz - interval '2 hours') = 0, 'no morning update before 8am Israel time');
+select t.ok(enqueue_daily(:'morning') = 3, 'morning update queued for 3 people');
+select t.ok((select string_agg(p.display_name, ',' order by p.display_name) from email_outbox o join profiles p on p.id = o.user_id
+             where o.kind = 'daily') = 'Admin,Pending,Shira',
+  'right people: not the one who opted out, not the banned one');
+select t.ok((select jsonb_array_length(payload->'requests') || '/' || jsonb_array_length(payload->'members')
+             from email_outbox where kind = 'daily' and user_id = :A) = '1/1', 'admin: Dina''s circle post and the new member, not their own post');
+select t.ok((select payload->'requests'->0->>'name' || ',' || (payload->'requests'->0->>'near') || ',' || (payload->'requests'->1->>'name')
+             from email_outbox where kind = 'daily' and user_id = :C) = 'Dina,true,Admin', 'requests in your own area come first');
+select t.ok((select jsonb_array_length(payload->'requests') || '/' || jsonb_array_length(payload->'members')
+             from email_outbox where kind = 'daily' and user_id = :E) = '1/0', 'unverified member: no circle-only posts, not themselves');
+select t.ok((select payload->'members'->0->>'unverified' from email_outbox where kind = 'daily' and user_id = :A) = 'true',
+  'new members marked unverified');
+select t.ok(enqueue_daily(:'morning'::timestamptz + interval '1 hour') = 0, 'one morning update a day');
+select t.ok(enqueue_daily(:'morning'::timestamptz + interval '2 days') = 0, 'nothing new, no email');
+
+-- No payment handles, bank details or receipts in any email.
+select t.ok(not exists (select 1 from email_outbox where payload::text ~ '@|050-|receipt|Chase|Hapoalim|021000'),
+  'emails carry names, amounts and links only');
+
+------------------------------------------------------------------------------
+-- Sending: only the server can claim emails; opt-outs are honoured at send time
+------------------------------------------------------------------------------
+
+set role authenticated;
+select t.as_user(:A);
+select t.expect_error('select * from email_outbox', 'permission denied');
+select t.expect_error('select * from claim_emails(10)', 'permission denied');
+update email_prefs set daily = false;  -- A opts out after the update was queued
+reset role;
+set role service_role;
+create temp table claimed as select * from claim_emails(100);
+select t.ok((select count(*) from claimed where kind = 'daily') = 2, 'opted out after queueing: not sent');
+select t.ok((select bool_and(to_email like 'user-%@example.test') from claimed), 'sent to their sign-in email');
+select finish_email(id, true, 'test-' || id) from claimed;
+select t.ok((select count(*) from claim_emails(100)) = 0, 'sent emails are not handed out twice');
+reset role;
+select t.ok((select status from email_outbox where kind = 'daily' and user_id = :A) = 'skipped', 'opt-out logged as skipped');
+
+-- Unsubscribe links work without signing in.
+select token as c_token from email_prefs where user_id = :C \gset
+set role anon;
+select unsubscribe(:'c_token', 'swaps');
+select t.expect_error($$select unsubscribe(gen_random_uuid(), 'daily')$$, 'not valid');
+reset role;
+select t.ok((select (not swaps) and daily from email_prefs where user_id = :C), 'unsubscribe link turns off just that list');
 
 reset role;

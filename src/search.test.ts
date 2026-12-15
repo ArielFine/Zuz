@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { match, parse } from './search'
-import { parseAuthMethods, returnUrl, toE164, type BoardRow } from './lib'
+import { inviteUrl, parseAuthMethods, returnUrl, shareMessage, toE164, whatsappLink, type BoardRow } from './lib'
 
 const row = (o: Partial<BoardRow>): BoardRow => ({
   id: 'r', user_id: 'u', display_name: 'X', want: 'ILS', amount: 1100, remaining: 1100, rate: 3.6,
@@ -66,5 +66,20 @@ describe('sign-in settings', () => {
     expect(returnUrl('https://zuz.app/?invite=AB12CD34#swaps')).toBe('https://zuz.app/?invite=AB12CD34')
     expect(returnUrl('https://zuz.app/?invite=AB12CD34&code=xyz')).toBe('https://zuz.app/?invite=AB12CD34')
     expect(returnUrl('http://localhost:5173/')).toBe('http://localhost:5173/')
+  })
+})
+
+describe('invite links', () => {
+  it('use the public site address when set', () => {
+    expect(inviteUrl('AB12CD34', 'https://zuz-tawny.vercel.app/', 'https://zuz-arielfine613-abc.vercel.app'))
+      .toBe('https://zuz-tawny.vercel.app/?invite=AB12CD34')
+  })
+  it('fall back to where the app is open', () => {
+    expect(inviteUrl('AB12CD34', '', 'http://localhost:5173')).toBe('http://localhost:5173/?invite=AB12CD34')
+  })
+  it('share on WhatsApp with the message and link', () => {
+    const t = shareMessage('Jerusalem swaps', 'https://zuz-tawny.vercel.app/?invite=AB12CD34')
+    expect(whatsappLink(t)).toBe('https://wa.me/?text=' + encodeURIComponent(t))
+    expect(t).toContain('https://zuz-tawny.vercel.app/?invite=AB12CD34')
   })
 })

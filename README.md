@@ -3,8 +3,10 @@
 A zuz is a silver coin from the Talmud, the everyday money of its time.
 
 A closed community board for swapping dollars and shekels between neighbours.
-People sign in with Google, join with an invite code that an admin approves,
-post requests, make partial offers, and run each swap through a step-by-step checklist.
+People sign in with Google and join with an invite link. They can look around and set up
+their profile straight away; an admin approves them before their first swap. Members post
+requests, make partial offers, and run each swap through a step-by-step checklist. A daily
+email lists new requests, and swap emails say when money was sent to you or it's your turn.
 
 **The app never holds money.** Payments go directly between the two people by Zelle, Bit,
 PayBox, bank transfer or cash. Holding funds between people would be licensed money
@@ -25,8 +27,24 @@ transmission in both the US and Israel.
 - If both sides of the swap are cash, it's a single face-to-face round.
 - Either person can cancel until money has been marked as sent. After that, "Report a problem" pauses the swap for the community admins.
 
-All of these rules are enforced in the database (`supabase/migrations/0001_init.sql`),
-not only in the app, so a modified app can't skip them.
+### Unverified members
+
+Anyone with the invite link gets in right away, as an **unverified** member. Until an admin approves
+them they can browse the board and the member list and fill in their profile, but they can't post,
+offer, take a request, accept an offer, vouch, or take part in a swap. Trying shows a popup with a
+"Nudge the admin" button (once per person per day), which notifies the admins in the app and by email.
+Admins get a notice for every new member, with Approve and Remove buttons in the Admin tab.
+Others see an "unverified" label next to their name.
+
+All of these rules are enforced in the database (`supabase/migrations/0001_init.sql` and
+`0004_open_joining.sql`), not only in the app, so a modified app can't skip them.
+
+### Bank accounts
+
+On the Me tab each member can add a US account (routing and account number) and an Israeli account
+(bank, branch and account number). Only the person paying you sees the account that matches their
+payment, and only while the swap is active and that payment is a bank transfer (`0005_bank_details.sql`).
+They are never put in emails.
 
 ## What's here
 
@@ -36,8 +54,14 @@ src/                     React web app (installable to a phone's home screen)
   styles.css             Look: shekel blue, dollar green, one brass accent; logical CSS properties for a later RTL version
   search.ts              Reads plain-language searches like "send me $300 for Bit"
 supabase/migrations/     Database tables, security rules and swap logic
-supabase/tests/          Scenario tests for the trust rules
+  0004_open_joining.sql  Unverified members, approval checks, nudges
+  0005_bank_details.sql  US and Israeli bank accounts
+  0006_emails.sql        Email settings, the outbox, who gets which email
+  0007_email_schedule.sql  pg_cron jobs that send the emails
+supabase/functions/send-emails/  Edge Function that renders and sends queued emails via Resend
+supabase/tests/          Scenario tests for the trust rules, approval and emails
 scripts/test-db.sh       Runs those tests against any local Postgres
+scripts/mock-resend.cjs  A local stand-in for Resend, used by the browser test
 ```
 
 ## Put it online
@@ -48,7 +72,7 @@ Vercel or Netlify (hosts the web app). Below, `<project-ref>` is the ID in your 
 for example `https://zuz.vercel.app`.
 
 1. **Supabase.** Create a project at supabase.com. In the SQL editor, run
-   `supabase/migrations/0001_init.sql`, then `0002_receipts_storage.sql`, then `0003_table_grants.sql`.
+   every file in `supabase/migrations/` in order: `0001_init.sql` through `0007_email_schedule.sql`.
    Or with the CLI: `npx supabase link --project-ref <project-ref>` then `npx supabase db push`.
 2. **Google sign-in.** In [Google Cloud Console](https://console.cloud.google.com), create a project, then:
    - **Google Auth Platform > Branding** (the "OAuth consent screen"): app name Zuz, your support email,
@@ -70,11 +94,52 @@ for example `https://zuz.vercel.app`.
      `https://<your-domain>/?invite=CODE`, and without the wildcard Supabase drops them on the
      Site URL and the invite code is lost.
 5. **The app.** Copy `.env.example` to `.env.local` and fill in the project URL and anon key
-   from Supabase > Project Settings > API. Leave `VITE_AUTH_METHODS=google`. On Vercel or Netlify,
-   import the repo and add the same variables. Build command `npm run build`, output folder `dist`.
+   from Supabase > Project Settings > API. Leave `VITE_AUTH_METHODS=google`, and set
+   `VITE_SITE_URL=https://<your-domain>` so invite links always use your public address.
+   On Vercel or Netlify, import the repo and add the same variables. Build command `npm run build`,
+   output folder `dist`.
 6. **Start your community.** Open the site, continue with Google, choose "Start a new community".
-   You're the admin. The Admin tab has the invite link and a "Share on WhatsApp" button.
-   Approve people as they join. Their Google name is filled in on the join form; they can change it.
+   You're the admin. The Admin tab has the invite link; every member also has a "Share Zuz" button
+   on the Board and the Me tab. People who join are in at once as unverified members; approve them
+   in the Admin tab. Their Google name is filled in on the join form; they can change it.
+7. **Emails** (below).
+
+### Emails
+
+Zuz sends five kinds of email to each member's Google address: a daily update around 8am Israel time
+(skipped when nothing is new), "money was sent to you", a reminder when a swap has waited on you for
+24 hours (at most once a day per swap), and, to admins, new members and nudges. Members turn the daily
+update and swap emails on or off on the Me tab; every email has an unsubscribe link that works without
+signing in. Banned members get nothing. Emails never contain payment handles, bank details or receipts.
+
+How it works: the database queues each email in `email_outbox` (one row per email, with a unique key,
+so nobody gets duplicates). A `pg_cron` job checks every minute and, if anything is queued, calls the
+`send-emails` Edge Function, which sends through [Resend](https://resend.com) and records the result.
+A second job runs hourly for the daily update and reminders.
+
+1. **Resend.** Create an account and add your own domain under Domains (e.g. `mail.yourdomain.com`);
+   add the DNS records it shows at your domain registrar and wait for "Verified". Then create an API key
+   with "Sending access".
+2. **Secrets.** In Supabase, **Edge Functions > Secrets** (or `npx supabase secrets set ...`), add:
+   - `RESEND_API_KEY`: the key from Resend
+   - `EMAIL_FROM`: e.g. `Zuz <updates@mail.yourdomain.com>` (must be on the verified domain)
+   - `SITE_URL`: `https://<your-domain>`
+
+   The key lives only there, never in this repo or in Vercel.
+3. **Deploy the function.**
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <project-ref>
+   npx supabase functions deploy send-emails --no-verify-jwt
+   ```
+4. **Tell the database where the function is.** In the SQL editor:
+   ```sql
+   select vault.create_secret('https://<project-ref>.supabase.co/functions/v1', 'zuz_functions_url');
+   ```
+   (`0007_email_schedule.sql` already made the shared secret the job uses to call the function.)
+5. **Check.** In the SQL editor, `select kind, status, error, created_at from email_outbox order by id desc limit 20;`
+   shows what was sent, and `select * from cron.job_run_details order by start_time desc limit 10;`
+   shows the jobs running.
 
 ### Optional: phone sign-in too
 
@@ -93,6 +158,9 @@ Check current pricing before launch. At the time of writing:
   activity; the Pro plan (about $25/month) doesn't pause.
 - **Google sign-in:** free.
 - **Vercel / Netlify:** free for this.
+- **Resend:** the free plan has a daily and monthly sending limit (100 a day at the time of writing).
+  A daily update to every member counts against it, so a larger community needs the paid plan.
+  You also need a domain of your own (about $10 a year).
 - **Twilio:** only if you turn phone sign-in on. You pay per text, and texts to Israel cost
   noticeably more than texts to the US.
 
@@ -112,21 +180,30 @@ local Supabase, so sign in with "Use your phone number instead" and a test numbe
 Tests:
 
 ```bash
-npm test          # search, phone-number parsing and sign-in settings
-npm run test:db   # trust rules, against a local Postgres (psql must be able to create databases)
-npx supabase db reset && npm run test:e2e   # three people sign in, join, post, search and finish a swap in a browser;
-                                            # also checks that Google sign-in from an invite link comes back to it
+npm test          # search, phone-number parsing, sign-in settings, share links, email rendering
+npm run test:db   # trust rules, approval, nudges, bank details and who gets which email,
+                  # against a local Postgres (psql must be able to create databases)
+npx supabase db reset && npm run test:e2e   # three people sign in, join, get approved, post and finish a swap
+                                            # in a browser, then check every email that went out
 ```
 
-The browser test needs Playwright with Chromium installed (`npm i -D playwright && npx playwright install chromium`)
-and the dev server running on port 5173.
+The browser test needs Playwright with Chromium installed (`npm i -D playwright && npx playwright install chromium`),
+and these running:
 
-Screenshots of the phone layout in light and dark mode are in `docs/screenshots/`.
+```bash
+node scripts/mock-resend.cjs 8787 /tmp/zuz-mail        # stands in for Resend
+npx supabase functions serve --env-file fn.env         # fn.env: RESEND_API_KEY=re_local_test,
+    # EMAIL_FROM=Zuz <updates@zuz.example>, SITE_URL=http://localhost:5173,
+    # RESEND_API_URL=http://host.docker.internal:8787  (keep fn.env out of git)
+VITE_SITE_URL=https://zuz.example.test npm run dev     # the test checks share links use VITE_SITE_URL
+```
+
+Screenshots of the phone layout in light and dark mode are in `docs/screenshots/`, and of each email
+in `docs/screenshots/emails/`.
 
 ## Not built yet
 
-- Notifications outside the app (WhatsApp or text when it's your turn in a swap). Inside the app,
-  updates appear live and the "My swaps" tab shows a count of what's waiting on you.
+- WhatsApp or text notifications. Email covers swaps and the daily update.
 - Hebrew interface. The layout already uses logical CSS properties, so it mostly needs translated text and `dir="rtl"`.
 - Admins viewing receipts when they handle a report.
 - Ratings after a swap, beyond the finished-swap count.

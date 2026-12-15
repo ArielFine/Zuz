@@ -36,6 +36,16 @@ export function takeAuthParams(): string | null {
   return err
 }
 
+/** Public address of the app (VITE_SITE_URL). Invite links are built from it, so they never
+ *  carry a private preview address. Falls back to wherever the app is open. */
+export const SITE_URL = ((import.meta.env.VITE_SITE_URL as string | undefined) || '').trim().replace(/\/+$/, '')
+export function inviteUrl(code: string, site = SITE_URL, fallback = typeof location === 'undefined' ? '' : location.origin): string {
+  return `${(site || fallback).replace(/\/+$/, '')}/?invite=${encodeURIComponent(code)}`
+}
+export const shareMessage = (community: string, link: string) =>
+  `Join me on Zuz! ${community} uses it to swap dollars and shekels with people we know. No fees, and it never holds your money. ${link}`
+export const whatsappLink = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`
+
 export type Currency = 'USD' | 'ILS'
 export type Method = 'Zelle' | 'Bit' | 'Cash' | 'Bank transfer' | 'PayBox'
 export type Tier = 'circle' | 'fof' | 'new'
@@ -49,6 +59,15 @@ export interface Profile {
   id: string; community_id: string; display_name: string; area: string | null
   role: 'pending' | 'member' | 'admin' | 'banned'
 }
+/** A US account (routing number) for dollars, or an Israeli one (branch) for shekels. */
+export interface BankDetails {
+  user_id?: string; currency: Currency; holder: string; bank: string
+  branch: string | null; routing: string | null; account: string
+}
+export const bankLine = (b: BankDetails) =>
+  [b.holder, b.bank, b.currency === 'USD' ? `routing ${b.routing}` : `branch ${b.branch}`, `account ${b.account}`].join(' · ')
+export const APPROVAL_MSG = 'Your account still needs admin approval before you can swap.'
+
 export interface BoardRow {
   id: string; user_id: string; display_name: string; want: Currency; amount: number
   remaining: number; rate: number; usd_methods: Method[]; ils_methods: Method[]; area: string | null; note: string | null
