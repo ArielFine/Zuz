@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { match, parse } from './search'
-import { toE164, type BoardRow } from './lib'
+import { parseAuthMethods, returnUrl, toE164, type BoardRow } from './lib'
 
 const row = (o: Partial<BoardRow>): BoardRow => ({
   id: 'r', user_id: 'u', display_name: 'X', want: 'ILS', amount: 1100, remaining: 1100, rate: 3.6,
@@ -50,5 +50,21 @@ describe('toE164', () => {
     expect(toE164('(212) 555-0142')).toBe('+12125550142')
     expect(toE164('+44 20 7946 0958')).toBe('+442079460958')
     expect(toE164('123')).toBeNull()
+  })
+})
+
+describe('sign-in settings', () => {
+  it('reads VITE_AUTH_METHODS and defaults to Google', () => {
+    expect(parseAuthMethods(undefined)).toEqual(['google'])
+    expect(parseAuthMethods('')).toEqual(['google'])
+    expect(parseAuthMethods('phone')).toEqual(['phone'])
+    expect(parseAuthMethods(' Google , phone ')).toEqual(['google', 'phone'])
+    expect(parseAuthMethods('twitter')).toEqual(['google'])
+  })
+  it('sends people back to the same address, invite code included', () => {
+    expect(returnUrl('https://zuz.app/?invite=AB12CD34')).toBe('https://zuz.app/?invite=AB12CD34')
+    expect(returnUrl('https://zuz.app/?invite=AB12CD34#swaps')).toBe('https://zuz.app/?invite=AB12CD34')
+    expect(returnUrl('https://zuz.app/?invite=AB12CD34&code=xyz')).toBe('https://zuz.app/?invite=AB12CD34')
+    expect(returnUrl('http://localhost:5173/')).toBe('http://localhost:5173/')
   })
 })

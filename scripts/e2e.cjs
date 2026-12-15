@@ -19,6 +19,9 @@ async function person(browser, phone) {
   p.on('pageerror', e => errors.push(`${phone}: ${e.message}`))
   p.on('console', m => { if (m.type() === 'error' && !/fonts|frankfurter|Failed to load resource/.test(m.text())) errors.push(`${phone}: ${m.text()}`) })
   await p.goto(URL)
+  // Google is the main sign-in; the test numbers sit behind the phone link (VITE_AUTH_METHODS=google,phone).
+  const more = p.locator('text=Use your phone number instead')
+  if (await more.count()) await more.click()
   await p.fill('#phone', phone)
   await p.click('text=Send code')
   await p.fill('#code', '123456')
@@ -42,6 +45,26 @@ const tab = (p, name) => p.click(`nav >> text=${name}`)
   const code = (await avi.textContent('.code')).trim()
   log('community created, invite code', code)
 
+  // 1b. "Continue with Google" from an invite link asks Supabase to send people back to that same link.
+  {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 } })
+    const g = await ctx.newPage()
+    const invite = URL + '?invite=' + code
+    let asked = null
+    await g.route('**/auth/v1/authorize**', r => { asked = new globalThis.URL(r.request().url()); r.abort() })
+    await g.goto(invite)
+    await g.waitForSelector('text=your invite code will be filled in')
+    await g.click('text=Continue with Google')
+    for (let i = 0; i < 50 && !asked; i++) await g.waitForTimeout(100)
+    if (!asked) throw new Error('Google sign-in never reached Supabase')
+    const q = asked.searchParams
+    if (q.get('provider') !== 'google') throw new Error('provider was ' + q.get('provider'))
+    if (q.get('redirect_to') !== invite) throw new Error('redirect_to was ' + q.get('redirect_to'))
+    if (!q.get('code_challenge')) throw new Error('no PKCE code_challenge')
+    log('Google sign-in from an invite link returns to', q.get('redirect_to'))
+    await ctx.close()
+  }
+
   // 2. Dina joins through the invite link and waits.
   const dina = await person(b, '050-555-0102')
   await dina.goto(URL + '?invite=' + code)
@@ -51,7 +74,7 @@ const tab = (p, name) => p.click(`nav >> text=${name}`)
   await dina.waitForSelector('text=Almost in')
   log('Dina is waiting for approval')
 
-  // 3. Avi approves her.
+  // 3. Avi approves Dina.
   await avi.reload(); await tab(avi, 'Admin')
   await avi.click('button:has-text("Approve")')
   await avi.waitForSelector('text=Dina approved')

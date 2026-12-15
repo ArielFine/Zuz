@@ -3,8 +3,38 @@ import { createClient } from '@supabase/supabase-js'
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 export const configured = Boolean(url && key)
-export const supabase = createClient(url || 'http://localhost', key || 'missing')
+// PKCE: Google sends people back with a one-time ?code that supabase-js swaps for a session.
+export const supabase = createClient(url || 'http://localhost', key || 'missing', { auth: { flowType: 'pkce' } })
 export const OTP_CHANNEL = (import.meta.env.VITE_OTP_CHANNEL === 'whatsapp' ? 'whatsapp' : 'sms') as 'sms' | 'whatsapp'
+
+export type AuthMethod = 'google' | 'phone'
+/** VITE_AUTH_METHODS: "google", "phone" or "google,phone". Anything else falls back to Google. */
+export function parseAuthMethods(v?: string): AuthMethod[] {
+  const m = (v || '').split(',').map(s => s.trim().toLowerCase())
+    .filter((s): s is AuthMethod => s === 'google' || s === 'phone')
+  return m.length ? [...new Set(m)] : ['google']
+}
+export const AUTH_METHODS = parseAuthMethods(import.meta.env.VITE_AUTH_METHODS)
+
+// Parameters the sign-in round trip adds to the address, which the app removes once it's back.
+const AUTH_PARAMS = ['code', 'error', 'error_code', 'error_description']
+
+/** Where Google sends people back: this same page with its query string, so ?invite=CODE survives. */
+export function returnUrl(href: string): string {
+  const u = new URL(href)
+  u.hash = ''
+  for (const k of AUTH_PARAMS) u.searchParams.delete(k)
+  return u.toString()
+}
+
+/** Takes the sign-in parameters off the address bar, keeping everything else. Returns any error message. */
+export function takeAuthParams(): string | null {
+  const u = new URL(location.href)
+  const err = u.searchParams.get('error_description') || u.searchParams.get('error')
+  if (!AUTH_PARAMS.some(k => u.searchParams.has(k))) return null
+  history.replaceState(history.state, '', returnUrl(u.toString()))
+  return err
+}
 
 export type Currency = 'USD' | 'ILS'
 export type Method = 'Zelle' | 'Bit' | 'Cash' | 'Bank transfer' | 'PayBox'

@@ -159,3 +159,9 @@ section + section { margin-block-start: 36px }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 18px }
 .trustlist > div { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; padding-block: 12px; border-block-end: 1px solid var(--line) }
 .trustlist > div:last-child { border: 0 }
+
+/* ---------- sign-in ---------- */
+.gbtn { display: flex; align-items: center; justify-content: center; gap: 12px; min-block-size: 52px; font-size: 17px }
+.gmark { display: grid; place-items: center; inline-size: 30px; block-size: 30px; border-radius: 50%; background: #fff; flex: none }
+.or { display: flex; align-items: center; gap: 12px; color: var(--mute); font-size: 14px; margin-block: 24px 4px }
+.or::before, .or::after { content: ''; flex: 1; border-block-start: 1px solid var(--line) }

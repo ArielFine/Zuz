@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { configured, Profile as P, supabase } from './lib'
+import { configured, Profile as P, supabase, takeAuthParams } from './lib'
 import type { Swap } from './lib'
 import { useRate } from './rate'
 import Login from './screens/Login'
@@ -25,9 +25,12 @@ const ICONS: Record<View, string> = {
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [profile, setProfile] = useState<P | null | undefined>(undefined)
+  const [authError, setAuthError] = useState<string | null>(null)
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session))
+    // getSession waits for supabase-js to swap Google's ?code for a session; then the
+    // sign-in parameters come off the address and ?invite=CODE stays for the Join screen.
+    supabase.auth.getSession().then(({ data }) => { setAuthError(takeAuthParams()); setSession(data.session) })
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
     return () => data.subscription.unsubscribe()
   }, [])
@@ -41,8 +44,8 @@ export default function App() {
 
   if (!configured) return <div className="narrow"><Wordmark large /><p style={{ marginBlockStart: 20 }}>Copy <code>.env.example</code> to <code>.env.local</code> and add your Supabase project's URL and anon key. See README.md.</p></div>
   if (session === undefined || (session && profile === undefined)) return <div className="narrow empty">Loading…</div>
-  if (!session) return <Login />
-  if (!profile) return <Join onDone={loadProfile} />
+  if (!session) return <Login authError={authError} />
+  if (!profile) return <Join onDone={loadProfile} suggestedName={session.user.user_metadata?.full_name || session.user.user_metadata?.name || ''} />
   if (profile.role === 'pending' || profile.role === 'banned') return <Waiting profile={profile} onCheck={loadProfile} />
   return <Main me={profile} reloadMe={loadProfile} />
 }

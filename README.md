@@ -3,7 +3,7 @@
 A zuz is a silver coin from the Talmud, the everyday money of its time.
 
 A closed community board for swapping dollars and shekels between neighbours.
-People sign in with their phone number, join with an invite code that an admin approves,
+People sign in with Google, join with an invite code that an admin approves,
 post requests, make partial offers, and run each swap through a step-by-step checklist.
 
 **The app never holds money.** Payments go directly between the two people by Zelle, Bit,
@@ -42,21 +42,48 @@ scripts/test-db.sh       Runs those tests against any local Postgres
 
 ## Put it online
 
-You need three free accounts: Supabase (database and login), Twilio (texts the sign-in codes),
-and Vercel or Netlify (hosts the web app).
+You need two free accounts besides your Google account: Supabase (database and login) and
+Vercel or Netlify (hosts the web app). Below, `<project-ref>` is the ID in your Supabase project URL
+(`https://<project-ref>.supabase.co`) and `https://<your-domain>` is where the app will live,
+for example `https://zuz.vercel.app`.
 
 1. **Supabase.** Create a project at supabase.com. In the SQL editor, run
    `supabase/migrations/0001_init.sql`, then `0002_receipts_storage.sql`.
-   Or with the CLI: `npx supabase link --project-ref <ref>` then `npx supabase db push`.
-2. **Twilio.** Create an account and a Messaging Service that can send to Israeli and US
-   numbers. In Supabase, go to Authentication > Sign In / Providers > Phone, turn it on, choose Twilio,
-   and paste the Account SID, Messaging Service SID and Auth Token there. Don't put them in this repo.
-   For codes over WhatsApp instead, set up a Twilio WhatsApp sender and set `VITE_OTP_CHANNEL=whatsapp`.
-3. **The app.** Copy `.env.example` to `.env.local` and fill in the project URL and anon key
-   from Supabase > Project Settings > API. On Vercel or Netlify, import the repo and add the same
-   three variables. Build command `npm run build`, output folder `dist`.
-4. **Start your community.** Open the site, sign in, choose "Start a new community". You're the admin.
-   The Admin tab has the invite link and a "Share on WhatsApp" button. Approve people as they join.
+   Or with the CLI: `npx supabase link --project-ref <project-ref>` then `npx supabase db push`.
+2. **Google sign-in.** In [Google Cloud Console](https://console.cloud.google.com), create a project, then:
+   - **Google Auth Platform > Branding** (the "OAuth consent screen"): app name Zuz, your support email,
+     and under Authorized domains add `supabase.co` and your app's domain. Audience: External.
+     Scopes: the defaults (`openid`, `email`, `profile`) are all Zuz needs.
+     Publish the app ("In production"). While it's in Testing, only the test users you list can sign in.
+   - **Clients > Create client**, type **Web application**:
+     - Authorized JavaScript origins: `https://<your-domain>`
+     - Authorized redirect URIs: `https://<project-ref>.supabase.co/auth/v1/callback`
+       (Supabase shows this exact URL on its Google provider page; copy it from there.)
+   - Copy the Client ID and Client secret.
+3. **Connect them.** In Supabase, go to **Authentication > Sign In / Providers > Google**, turn it on,
+   and paste the Client ID and Client secret. Don't put the secret in this repo or in the app's
+   environment variables; it lives only in Supabase.
+4. **Tell Supabase where people may come back to.** **Authentication > URL Configuration**:
+   - Site URL: `https://<your-domain>`
+   - Redirect URLs: `https://<your-domain>/**` (and `http://localhost:5173/**` if you test sign-in
+     locally against this project). The `/**` matters: invite links send people back to
+     `https://<your-domain>/?invite=CODE`, and without the wildcard Supabase drops them on the
+     Site URL and the invite code is lost.
+5. **The app.** Copy `.env.example` to `.env.local` and fill in the project URL and anon key
+   from Supabase > Project Settings > API. Leave `VITE_AUTH_METHODS=google`. On Vercel or Netlify,
+   import the repo and add the same variables. Build command `npm run build`, output folder `dist`.
+6. **Start your community.** Open the site, continue with Google, choose "Start a new community".
+   You're the admin. The Admin tab has the invite link and a "Share on WhatsApp" button.
+   Approve people as they join. Their Google name is filled in on the join form; they can change it.
+
+### Optional: phone sign-in too
+
+Phone codes are still built in, off by default. They need an SMS provider, which costs money per text.
+Create a Twilio account and a Messaging Service that can send to Israeli and US numbers. In Supabase,
+go to Authentication > Sign In / Providers > Phone, turn it on, choose Twilio, and paste the Account SID,
+Messaging Service SID and Auth Token there. Don't put them in this repo. Then set
+`VITE_AUTH_METHODS=google,phone` (or just `phone`). For codes over WhatsApp, set up a Twilio WhatsApp
+sender and set `VITE_OTP_CHANNEL=whatsapp`.
 
 ### Rough running costs
 
@@ -64,9 +91,10 @@ Check current pricing before launch. At the time of writing:
 
 - **Supabase:** free tier covers a community this size. Free projects pause after a week with no
   activity; the Pro plan (about $25/month) doesn't pause.
-- **Twilio:** you pay per sign-in text. Texts to Israel cost noticeably more than texts to the US.
-  People stay signed in, so most members need a code only once per device.
+- **Google sign-in:** free.
 - **Vercel / Netlify:** free for this.
+- **Twilio:** only if you turn phone sign-in on. You pay per text, and texts to Israel cost
+  noticeably more than texts to the US.
 
 ## Develop locally
 
@@ -77,15 +105,17 @@ cp .env.example .env.local  # then use the API URL and anon key that `supabase s
 npm run dev
 ```
 
-Local sign-in uses test numbers with code `123456`: 050-555-0101, 050-555-0102 and 050-555-0103
-(set in `supabase/config.toml`). No texts are sent.
+For local work, set `VITE_AUTH_METHODS=google,phone` in `.env.local`. Google isn't set up in the
+local Supabase, so sign in with "Use your phone number instead" and a test number, code `123456`:
+050-555-0101, 050-555-0102 or 050-555-0103 (set in `supabase/config.toml`). No texts are sent.
 
 Tests:
 
 ```bash
-npm test          # search and phone-number parsing
+npm test          # search, phone-number parsing and sign-in settings
 npm run test:db   # trust rules, against a local Postgres (psql must be able to create databases)
-npx supabase db reset && npm run test:e2e   # three people sign in, join, post, search and finish a swap in a browser
+npx supabase db reset && npm run test:e2e   # three people sign in, join, post, search and finish a swap in a browser;
+                                            # also checks that Google sign-in from an invite link comes back to it
 ```
 
 The browser test needs Playwright with Chromium installed (`npm i -D playwright && npx playwright install chromium`)

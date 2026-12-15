@@ -2,12 +2,12 @@ import { FormEvent, useEffect, useState } from 'react'
 import { Profile, supabase } from '../lib'
 import { ErrorNote, rpc, useAction, Wordmark } from '../ui'
 
-export function Join({ onDone }: { onDone: () => void }) {
+export function Join({ onDone, suggestedName = '' }: { onDone: () => void; suggestedName?: string }) {
   const invite = new URLSearchParams(location.search).get('invite') || ''
   const [mode, setMode] = useState<'join' | 'create'>('join')
   const [code, setCode] = useState(invite)
   const [community, setCommunity] = useState('')
-  const [name, setName] = useState('')
+  const [name, setName] = useState(suggestedName)
   const [area, setArea] = useState('')
   const { busy, error, run } = useAction()
 
