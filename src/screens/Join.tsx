@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from 'react'
 import { Profile, supabase } from '../lib'
 import { ErrorNote, rpc, useAction, Wordmark } from '../ui'
 
-export function Join({ onDone, suggestedName = '' }: { onDone: () => void; suggestedName?: string }) {
+export function Join({ onDone, suggestedName = '' }: { onDone: () => Promise<void>; suggestedName?: string }) {
   const invite = new URLSearchParams(location.search).get('invite') || ''
   const [mode, setMode] = useState<'join' | 'create'>('join')
   const [code, setCode] = useState(invite)
@@ -17,7 +17,7 @@ export function Join({ onDone, suggestedName = '' }: { onDone: () => void; sugge
       if (mode === 'join') await rpc('join_community', { p_code: code, p_display_name: name, p_area: area })
       else await rpc('create_community', { p_name: community, p_display_name: name, p_area: area })
       history.replaceState(null, '', location.pathname)
-      onDone()
+      await onDone() // keeps the button busy until the new profile has loaded
     })
   }
 
@@ -53,7 +53,7 @@ export function Join({ onDone, suggestedName = '' }: { onDone: () => void; sugge
   )
 }
 
-export function Waiting({ profile, onCheck }: { profile: Profile; onCheck: () => void }) {
+export function Waiting({ profile, onCheck }: { profile: Profile; onCheck: () => Promise<void> }) {
   useEffect(() => { const t = setInterval(onCheck, 20000); return () => clearInterval(t) }, [onCheck])
   const banned = profile.role === 'banned'
   return (

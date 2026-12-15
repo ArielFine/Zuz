@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { configured, Profile as P, supabase, takeAuthParams } from './lib'
+import { configured, errText, Profile as P, supabase, takeAuthParams } from './lib'
 import type { Swap } from './lib'
 import { useRate } from './rate'
 import Login from './screens/Login'
@@ -9,7 +9,7 @@ import Board from './screens/Board'
 import Swaps, { canAct } from './screens/Swaps'
 import Profile from './screens/Profile'
 import Admin from './screens/Admin'
-import { rpc, useLive, Wordmark } from './ui'
+import { ErrorNote, rpc, useLive, Wordmark } from './ui'
 
 const VIEWS = ['board', 'swaps', 'me', 'admin'] as const
 type View = typeof VIEWS[number]
@@ -26,6 +26,7 @@ export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [profile, setProfile] = useState<P | null | undefined>(undefined)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [profileError, setProfileError] = useState<string | null>(null)
 
   useEffect(() => {
     // getSession waits for supabase-js to swap Google's ?code for a session; then the
@@ -37,17 +38,37 @@ export default function App() {
 
   const loadProfile = useCallback(async () => {
     if (!session) { setProfile(undefined); return }
-    const { data } = await supabase.from('profiles').select('*').eq('id', session.user.id).maybeSingle()
+    const { data, error } = await supabase.from('profiles').select('*').eq('id', session.user.id).maybeSingle()
+    // A failed read is not "no profile yet". Treating it as one sent people who had just
+    // created a community back to the Join screen, where a second try says they already belong.
+    if (error) { setProfileError(errText(error)); return }
+    setProfileError(null)
     setProfile((data as P) ?? null)
   }, [session])
   useEffect(() => { loadProfile() }, [loadProfile])
 
   if (!configured) return <div className="narrow"><Wordmark large /><p style={{ marginBlockStart: 20 }}>Copy <code>.env.example</code> to <code>.env.local</code> and add your Supabase project's URL and anon key. See README.md.</p></div>
+  if (session && profileError) return <ProfileError error={profileError} onRetry={loadProfile} />
   if (session === undefined || (session && profile === undefined)) return <div className="narrow empty">Loading…</div>
   if (!session) return <Login authError={authError} />
   if (!profile) return <Join onDone={loadProfile} suggestedName={session.user.user_metadata?.full_name || session.user.user_metadata?.name || ''} />
   if (profile.role === 'pending' || profile.role === 'banned') return <Waiting profile={profile} onCheck={loadProfile} />
   return <Main me={profile} reloadMe={loadProfile} />
+}
+
+function ProfileError({ error, onRetry }: { error: string; onRetry: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="narrow">
+      <Wordmark large />
+      <h1 style={{ fontSize: 30, marginBlock: '28px 8px' }}>We couldn't load your profile</h1>
+      <p className="mute">You're signed in, but Zuz couldn't read your account. Nothing was lost. Try again in a moment.</p>
+      <ErrorNote error={error} />
+      <button className="btn wide" disabled={busy} style={{ marginBlockStart: 16 }}
+        onClick={async () => { setBusy(true); await onRetry(); setBusy(false) }}>{busy ? 'Trying…' : 'Try again'}</button>
+      <p style={{ marginBlockStart: 24 }}><button className="link quiet" onClick={() => supabase.auth.signOut()}>Sign out</button></p>
+    </div>
+  )
 }
 
 function Main({ me, reloadMe }: { me: P; reloadMe: () => void }) {
