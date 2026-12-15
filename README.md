@@ -48,7 +48,7 @@ Vercel or Netlify (hosts the web app). Below, `<project-ref>` is the ID in your 
 for example `https://zuz.vercel.app`.
 
 1. **Supabase.** Create a project at supabase.com. In the SQL editor, run
-   `supabase/migrations/0001_init.sql`, then `0002_receipts_storage.sql`.
+   `supabase/migrations/0001_init.sql`, then `0002_receipts_storage.sql`, then `0003_table_grants.sql`.
    Or with the CLI: `npx supabase link --project-ref <project-ref>` then `npx supabase db push`.
 2. **Google sign-in.** In [Google Cloud Console](https://console.cloud.google.com), create a project, then:
    - **Google Auth Platform > Branding** (the "OAuth consent screen"): app name Zuz, your support email,

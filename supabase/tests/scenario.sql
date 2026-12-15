@@ -42,6 +42,8 @@ set role authenticated;
 -- Setup: admin creates the community, others join with the code.
 select t.as_user(:A);
 select public.create_community('Jerusalem swaps', 'Admin', 'Baka') \gset c_
+-- The app reads the new profile straight after this (the live bug: permission denied).
+select t.ok((select role from profiles where id = :A) = 'admin', 'creator can read own profile as admin');
 select invite_code as code from communities \gset
 select t.ok(:'code' ~ '^[0-9A-F]{8}$', 'invite code generated');
 
