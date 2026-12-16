@@ -6,6 +6,7 @@ interface Report { id: string; details: string; created_at: string; reporter_nam
   taker_name: string; want: Currency; requester_gets: number; taker_gets: number; usd_method: Method; ils_method: Method
   swap_status: string; steps_done: number; steps_total: number }
 type Person = Profile & { created_at: string }
+interface EmailHealth { stuck: number; oldest: string | null; setup_missing: boolean; failed: number; last_error: string | null }
 
 async function load() {
   const [c, people, nudges, reports] = await Promise.all([
@@ -14,10 +15,12 @@ async function load() {
     supabase.from('nudges').select('user_id, created_at').order('created_at', { ascending: false }).limit(200),
     rpc<Report[]>('list_reports'),
   ])
+  // Before migration 0008 runs there is no email_health(); the tab works without it.
+  const health = await rpc<EmailHealth[]>('email_health').then(h => h[0] ?? null, () => null)
   for (const r of [c, people, nudges]) if (r.error) throw r.error
   const lastNudge: Record<string, string> = {}
   for (const n of nudges.data || []) lastNudge[n.user_id] ??= n.created_at
-  return { c: c.data!, people: people.data as Person[], lastNudge, reports }
+  return { c: c.data!, people: people.data as Person[], lastNudge, reports, health }
 }
 
 export default function Admin({ me }: { me: Profile }) {
@@ -35,6 +38,7 @@ export default function Admin({ me }: { me: Profile }) {
 
   return (<>
     <ErrorNote error={act.error} />
+    <EmailNote h={data.health} />
     <section>
       <h2>Waiting for approval{pending.length ? ` · ${pending.length}` : ''}</h2>
       {pending.map(p => <div key={p.id} className="waiting">
@@ -87,4 +91,19 @@ export default function Admin({ me }: { me: Profile }) {
       </li>)}</ul>
     </section>
   </>)
+}
+
+/** Shown only when emails are stuck or failing, with what to check in Supabase. */
+function EmailNote({ h }: { h: EmailHealth | null }) {
+  if (!h || (!h.stuck && !h.failed)) return null
+  return <div className="notice warn" role="status">
+    <div>
+      {h.stuck > 0 && <p><b>Emails aren't going out.</b> {h.stuck === 1 ? '1 email is' : `${h.stuck} emails are`} waiting to be sent;
+        the oldest was queued {ago(h.oldest!)}. {h.setup_missing
+          ? <>The database doesn't know where the send-emails function is: set the <code>zuz_functions_url</code> Vault secret (README, Emails, step 4).</>
+          : <>Check that the send-emails function is deployed and its secrets are set (README, Emails).</>}</p>}
+      {h.failed > 0 && <p style={{ marginBlockStart: h.stuck ? 8 : 0 }}><b>{h.failed === 1 ? '1 email' : `${h.failed} emails`} failed in the last day.</b>
+        {h.last_error && <> Last error: <span className="small">{h.last_error}</span></>}</p>}
+    </div>
+  </div>
 }

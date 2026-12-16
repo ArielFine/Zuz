@@ -58,6 +58,7 @@ supabase/migrations/     Database tables, security rules and swap logic
   0005_bank_details.sql  US and Israeli bank accounts
   0006_emails.sql        Email settings, the outbox, who gets which email
   0007_email_schedule.sql  pg_cron jobs that send the emails
+  0008_email_health.sql  Sender waits instead of failing until set up; admins see stuck emails
 supabase/functions/send-emails/  Edge Function that renders and sends queued emails via Resend
 supabase/tests/          Scenario tests for the trust rules, approval and emails
 scripts/test-db.sh       Runs those tests against any local Postgres
@@ -72,7 +73,8 @@ Vercel or Netlify (hosts the web app). Below, `<project-ref>` is the ID in your 
 for example `https://zuz.vercel.app`.
 
 1. **Supabase.** Create a project at supabase.com. In the SQL editor, run
-   every file in `supabase/migrations/` in order: `0001_init.sql` through `0007_email_schedule.sql`.
+   every file in `supabase/migrations/` in order: `0001_init.sql` through `0008_email_health.sql`.
+   Emails also need one line of SQL with your own project ID; see **Emails, step 4** below.
    Or with the CLI: `npx supabase link --project-ref <project-ref>` then `npx supabase db push`.
 2. **Google sign-in.** In [Google Cloud Console](https://console.cloud.google.com), create a project, then:
    - **Google Auth Platform > Branding** (the "OAuth consent screen"): app name Zuz, your support email,
@@ -132,14 +134,39 @@ A second job runs hourly for the daily update and reminders.
    npx supabase link --project-ref <project-ref>
    npx supabase functions deploy send-emails --no-verify-jwt
    ```
-4. **Tell the database where the function is.** In the SQL editor:
+4. > **⚠️ Required: no emails go out until you do this.** Tell the database where the function is.
+   > Replace `YOUR-PROJECT-REF` with your project ID (the part before `.supabase.co` in your
+   > Supabase URL). Don't copy it as it is. Then run it in the SQL editor:
+   >
+   > ```sql
+   > select vault.create_secret('https://YOUR-PROJECT-REF.supabase.co/functions/v1', 'zuz_functions_url');
+   > ```
+   >
+   > If you already ran it with the wrong address, fix it with:
+   >
+   > ```sql
+   > select vault.update_secret(id, 'https://YOUR-PROJECT-REF.supabase.co/functions/v1')
+   > from vault.secrets where name = 'zuz_functions_url';
+   > ```
+   >
+   > Until it is set, emails wait in the outbox and the Admin tab says "Emails aren't going out".
+   > (`0007_email_schedule.sql` already made the other secret the job needs.)
+5. **Check**, a minute or two later, in the SQL editor:
    ```sql
-   select vault.create_secret('https://<project-ref>.supabase.co/functions/v1', 'zuz_functions_url');
+   -- the every-minute job: should say "succeeded"
+   select d.status, d.return_message, d.start_time from cron.job_run_details d
+     join cron.job j using (jobid) where j.jobname = 'zuz-send-emails' order by d.start_time desc limit 5;
+   -- the calls to the function: should be 200
+   select id, status_code, content, error_msg, created from net._http_response order by id desc limit 5;
+   -- the emails: queued, then sent (or skipped/failed, with the reason in "error")
+   select kind, status, error, created_at, sent_at from email_outbox order by created_at desc limit 20;
    ```
-   (`0007_email_schedule.sql` already made the shared secret the job uses to call the function.)
-5. **Check.** In the SQL editor, `select kind, status, error, created_at from email_outbox order by id desc limit 20;`
-   shows what was sent, and `select * from cron.job_run_details order by start_time desc limit 10;`
-   shows the jobs running.
+   If `status_code` isn't 200: 404 means the function isn't deployed (step 3) or the address in
+   step 4 is wrong; 403 "Forbidden" means the function couldn't confirm the call came from your database
+   (check that `0007` ran and `zuz_cron_secret` exists in **Vault**); 500 "Set RESEND_API_KEY, EMAIL_FROM
+   and SITE_URL" means step 2 is incomplete. A `failed` email's
+   `error` comes from Resend: "domain is not verified" or "not allowed to send" means `EMAIL_FROM`
+   isn't on your verified domain; 401/403 means the API key is wrong or revoked.
 
 ### Optional: phone sign-in too
 

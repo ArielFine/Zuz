@@ -186,3 +186,5 @@ section + section { margin-block-start: 36px }
 .bank { border: 1px solid var(--line); border-radius: 16px; padding-block: 4px 14px; padding-inline: 14px; margin-block-start: 12px; background: var(--surface) }
 .bank legend { font-weight: 600; padding-inline: 6px }
 .unsub { text-align: center }
+.notice.warn { grid-template-columns: minmax(0, 1fr); border-inline-start-color: #c2410c }
+.notice.warn code { font-size: .9em; overflow-wrap: anywhere }

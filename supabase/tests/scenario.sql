@@ -377,3 +377,47 @@ reset role;
 select t.ok((select (not swaps) and daily from email_prefs where user_id = :C), 'unsubscribe link turns off just that list');
 
 reset role;
+
+------------------------------------------------------------------------------
+-- Email set-up mistakes: the sender waits instead of failing, and admins can see it
+------------------------------------------------------------------------------
+
+reset role;
+insert into vault.decrypted_secrets values ('zuz_cron_secret', 'cron-test-secret');
+set role authenticated;
+select t.as_user(:A);
+select stuck as stuck0 from email_health() \gset
+reset role;
+insert into email_outbox (user_id, kind, list, dedupe_key, payload, created_at)
+  values (:A, 'nudge', 'admin', 'test:stuck', '{}', now() - interval '20 minutes');
+insert into email_outbox (user_id, kind, list, dedupe_key, payload, created_at)
+  values (:A, 'nudge', 'admin', 'test:fresh', '{}', now() - interval '2 minutes');
+
+select t.ok(zuz_kick_sender() is null and not exists (select 1 from net.calls), 'no functions address: sender skips');
+insert into vault.decrypted_secrets values ('zuz_functions_url', 'https://<project-ref>.supabase.co/functions/v1');
+select t.ok(zuz_kick_sender() is null and not exists (select 1 from net.calls), 'placeholder address: sender skips, no error');
+update vault.decrypted_secrets set decrypted_secret = '  ' where name = 'zuz_functions_url';
+select t.ok(zuz_kick_sender() is null, 'blank address: sender skips');
+
+set role authenticated;
+select t.as_user(:A);
+select t.ok((select stuck = :stuck0 + 1 and setup_missing from email_health()),
+  'admin sees the email waiting over 10 minutes (not the 2-minute one) and that set-up is missing');
+select t.as_user(:B);
+select t.expect_error('select * from email_health()', 'Only admins');
+select t.expect_error('select zuz_kick_sender()', 'permission denied');
+reset role;
+
+update vault.decrypted_secrets set decrypted_secret = 'https://abcdefghijklmnop.supabase.co/functions/v1/'
+  where name = 'zuz_functions_url';
+select t.ok(zuz_kick_sender() is not null, 'real address: sender is called');
+select t.ok((select url = 'https://abcdefghijklmnop.supabase.co/functions/v1/send-emails'
+                    and headers->>'x-zuz-cron' = 'cron-test-secret' from net.calls), 'calls send-emails with the cron secret');
+
+update email_outbox set status = 'failed', error = 'Resend 403: The mail.example.test domain is not verified',
+  claimed_at = now() where dedupe_key = 'test:stuck';
+set role authenticated;
+select t.as_user(:A);
+select t.ok((select stuck = :stuck0 and not setup_missing and failed >= 1 and last_error like 'Resend 403%' from email_health()),
+  'admin sees the failure and its reason');
+reset role;
