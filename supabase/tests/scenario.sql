@@ -46,8 +46,9 @@ set role authenticated;
 select t.as_user(:A);
 select public.create_community('Jerusalem swaps', 'Admin', 'Baka') \gset c_
 -- The app reads the new profile straight after this (the live bug: permission denied).
-select t.ok((select role from profiles where id = :A) = 'admin', 'creator can read own profile as admin');
-select invite_code as code from communities \gset
+select t.ok((select display_name from profiles where id = :A) = 'Admin', 'creator can read own profile');
+select t.ok((select role from community_members where user_id = :A) = 'admin', 'creator is the admin');
+select invite_code(:'c_create_community') as code \gset
 select t.ok(:'code' ~ '^[0-9A-F]{8}$', 'invite code generated');
 
 select t.as_user(:B); select join_community(:'code', 'Dina', 'Katamon');
@@ -67,7 +68,7 @@ select t.expect_error($$update profiles set role = 'admin' where id = auth.uid()
 select t.expect_error($$select set_member_role(auth.uid(), 'admin')$$, 'Only admins');
 
 select t.as_user(:A);
-select t.ok((select count(*) from profiles where role = 'pending') = 4, 'admin sees pending applicants');
+select t.ok((select count(*) from community_members where role = 'pending') = 4, 'admin sees pending applicants');
 select set_member_role(:B, 'member'), set_member_role(:C, 'member'), set_member_role(:D, 'member');
 
 -- Each person who joined: an email to the admin, and to nobody else.
@@ -81,7 +82,7 @@ set role authenticated;
 insert into vouches (voucher, vouchee) values (:A, :B);
 select t.as_user(:B); insert into vouches (voucher, vouchee) values (:B, :C);
 select t.expect_error(format($$insert into vouches (voucher, vouchee) values (%L, %L)$$, :C, :A), 'row-level security');
-select t.expect_error(format($$insert into vouches (voucher, vouchee) values (%L, %L)$$, :B, :E), 'row-level security');
+select t.expect_error(format($$insert into vouches (voucher, vouchee) values (%L, %L)$$, :B, :E), 'row-level security|share a community');
 
 select t.as_user(:A);
 select t.ok(trust_tier(:A, :B) = 'circle', 'A trusts B: circle');
@@ -261,8 +262,8 @@ select t.expect_error(format($$select accept_offer(%L)$$, :'ob'), 'needs admin a
 select t.expect_error(format($$select complete_step(%L, 1, 1, %L)$$, :'se', :'se' || '/r.png'), 'needs admin approval');
 select t.as_user(:B);
 select t.expect_error(format($$select make_offer(%L, 10, 'Zelle', 'Bit')$$, :'re'), 'That person still needs admin approval|needs admin approval');
-select t.expect_error(format($$insert into vouches (voucher, vouchee) values (%L, %L)$$, :B, :E), 'row-level security');
-select t.ok((select role from profiles where id = :E) = 'pending', 'members see the unverified label');
+select t.expect_error(format($$insert into vouches (voucher, vouchee) values (%L, %L)$$, :B, :E), 'row-level security|share a community');
+select t.ok((select role from community_members where user_id = :E) = 'pending', 'members see the unverified label');
 select t.ok((select tier || rounds from swaps where id = :'se') = 'new3', 'trust rules unchanged: new, 3 rounds');
 
 ------------------------------------------------------------------------------
@@ -320,6 +321,7 @@ select case when (now() at time zone 'Asia/Jerusalem')::time < '08:30' then
        end as morning \gset
 update requests set created_at = :'morning'::timestamptz - interval '30 hours';
 update profiles set created_at = :'morning'::timestamptz - interval '30 hours';
+update community_members set joined_at = :'morning'::timestamptz - interval '30 hours';
 -- New overnight: an open request from A (area Baka), a circle-only one from Dina in
 -- Rechavia, and E joined (unverified).
 update requests set created_at = :'morning'::timestamptz - interval '2 hours' where id = :'r5';
@@ -327,6 +329,7 @@ insert into requests (user_id, community_id, want, amount, rate, usd_methods, il
   values (:B, (select community_id from profiles where id = :B), 'ILS', 360, 3.6, '{Zelle}', '{Bit}', 'Rechavia', 'circle',
           :'morning'::timestamptz - interval '1 hour');
 update profiles set created_at = :'morning'::timestamptz - interval '3 hours' where id = :E;
+update community_members set joined_at = :'morning'::timestamptz - interval '3 hours' where user_id = :E;
 update email_prefs set daily = false where user_id = :B;   -- B opted out
 
 select t.ok(enqueue_daily(:'morning'::timestamptz - interval '2 hours') = 0, 'no morning update before 8am Israel time');
@@ -334,13 +337,13 @@ select t.ok(enqueue_daily(:'morning') = 3, 'morning update queued for 3 people')
 select t.ok((select string_agg(p.display_name, ',' order by p.display_name) from email_outbox o join profiles p on p.id = o.user_id
              where o.kind = 'daily') = 'Admin,Pending,Shira',
   'right people: not the one who opted out, not the banned one');
-select t.ok((select jsonb_array_length(payload->'requests') || '/' || jsonb_array_length(payload->'members')
+select t.ok((select jsonb_array_length(payload->'sections'->0->'requests') || '/' || jsonb_array_length(payload->'sections'->0->'members')
              from email_outbox where kind = 'daily' and user_id = :A) = '1/1', 'admin: Dina''s circle post and the new member, not their own post');
-select t.ok((select payload->'requests'->0->>'name' || ',' || (payload->'requests'->0->>'near') || ',' || (payload->'requests'->1->>'name')
+select t.ok((select payload->'sections'->0->'requests'->0->>'name' || ',' || (payload->'sections'->0->'requests'->0->>'near') || ',' || (payload->'sections'->0->'requests'->1->>'name')
              from email_outbox where kind = 'daily' and user_id = :C) = 'Dina,true,Admin', 'requests in your own area come first');
-select t.ok((select jsonb_array_length(payload->'requests') || '/' || jsonb_array_length(payload->'members')
+select t.ok((select jsonb_array_length(payload->'sections'->0->'requests') || '/' || jsonb_array_length(payload->'sections'->0->'members')
              from email_outbox where kind = 'daily' and user_id = :E) = '1/0', 'unverified member: no circle-only posts, not themselves');
-select t.ok((select payload->'members'->0->>'unverified' from email_outbox where kind = 'daily' and user_id = :A) = 'true',
+select t.ok((select payload->'sections'->0->'members'->0->>'unverified' from email_outbox where kind = 'daily' and user_id = :A) = 'true',
   'new members marked unverified');
 select t.ok(enqueue_daily(:'morning'::timestamptz + interval '1 hour') = 0, 'one morning update a day');
 select t.ok(enqueue_daily(:'morning'::timestamptz + interval '2 days') = 0, 'nothing new, no email');

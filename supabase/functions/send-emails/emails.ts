@@ -4,8 +4,8 @@
 // Only fields listed in the payload types below are ever read: names, amounts,
 // methods, areas and links. Never payment handles, bank details or receipts.
 
-export type Kind = 'new_member' | 'nudge' | 'money_sent' | 'your_turn' | 'daily'
-export type List = 'daily' | 'swaps' | 'admin'
+export type Kind = 'new_member' | 'nudge' | 'money_sent' | 'your_turn' | 'daily' | 'survey' | 'weekly' | 'person_report'
+export type List = 'daily' | 'swaps' | 'admin' | 'surveys' | 'weekly'
 type Cur = 'USD' | 'ILS'
 
 export interface Ctx {
@@ -48,7 +48,9 @@ const button = (href: string, label: string) =>
 const LISTS: Record<List, { why: string; off: string }> = {
   daily: { why: 'the daily update is on', off: 'Stop daily updates' },
   swaps: { why: 'swap emails are on', off: 'Stop swap emails' },
-  admin: { why: "you're an admin and new-member alerts are on", off: 'Stop new-member alerts' },
+  admin: { why: "you're an admin and admin alerts are on", off: 'Stop admin alerts' },
+  surveys: { why: 'survey emails are on', off: 'Stop survey emails' },
+  weekly: { why: "you're an admin and the weekly report is on", off: 'Stop the weekly report' },
 }
 
 export const unsubscribeUrl = (ctx: Ctx, token: string, list: List) =>
@@ -92,7 +94,8 @@ ${body}
 <tr><td class="mute" style="padding:18px 8px;font:13px/1.5 ${BODY};color:${LIGHT.mute}">
   You're getting this because ${LISTS[list].why}.
   <a href="${esc(unsubscribeUrl(ctx, token, list))}" style="color:inherit">${LISTS[list].off}</a> ·
-  <a href="${esc(site)}/#me" style="color:inherit">Email settings</a><br>
+  <a href="${esc(site)}/#me" style="color:inherit">Email settings</a> ·
+  <a href="${esc(site)}/#feedback" style="color:inherit">Send feedback</a><br>
   Zuz never holds money and never asks for passwords or payment details by email.
 </td></tr>
 </table></td></tr></table></body></html>`
@@ -137,51 +140,137 @@ function yourTurn(x: Record<string, unknown>, site: string) {
 }
 
 function newMember(x: Record<string, unknown>, site: string, nudge: boolean) {
-  const n = str(x.member_name), area = str(x.member_area), comm = str(x.community)
-  const subject = nudge ? `${n} is waiting for your approval` : `${n} joined ${comm}`
-  const body = h1(nudge ? `${esc(n)} is waiting for your approval` : `${esc(n)} joined ${esc(comm)}`)
-    + p(`${area ? esc(area) + ' · ' : ''}unverified`, true)
+  const n = str(x.member_name), area = str(x.member_area), comm = str(x.community), browse = x.via === 'browse'
+  const subject = nudge ? `${n} is waiting for your approval` : browse ? `${n} asked to join ${comm}` : `${n} joined ${comm}`
+  const body = h1(nudge ? `${esc(n)} is waiting for your approval` : browse ? `${esc(n)} asked to join ${esc(comm)}` : `${esc(n)} joined ${esc(comm)}`)
+    + p(`${area ? esc(area) + ' · ' : ''}${browse ? 'found you in Browse communities · ' : ''}unverified`, true)
     + p(nudge ? `They tried to swap and asked you to approve them. Until you do, they can look around but can't post, offer or swap.`
-              : `They can look around, but can't post, offer or swap until an admin approves them. Approve only people someone in the group knows.`)
+        : browse ? `They found ${esc(comm)} in Browse and don't have an invite. They see nothing inside until an admin approves them. Approve only people someone in the group knows.`
+        : `They can look around, but can't post, offer or swap until an admin approves them. Approve only people someone in the group knows.`)
     + button(`${site}/#admin`, nudge ? 'Approve or remove' : 'Review in Zuz')
   const text = `${subject}${area ? ` (${area})` : ''}.\n\nThey can look around but can't swap until an admin approves them.\n\nApprove or remove: ${site}/#admin`
   return { subject, preheader: 'Approve or remove them in one tap.', body, text }
 }
 
-function daily(x: Record<string, unknown>, site: string) {
-  const reqs = (Array.isArray(x.requests) ? x.requests : []) as Req[]
-  const mems = (Array.isArray(x.members) ? x.members : []) as Mem[]
-  const nReq = reqs.length + num(x.more_requests), nMem = mems.length + num(x.more_members)
-  const comm = str(x.community)
-  const bits = [nReq && plural(nReq, 'new request'), nMem && plural(nMem, 'new member')].filter(Boolean).join(' and ')
-  const subject = `${bits[0].toUpperCase()}${bits.slice(1)} in ${comm}`
+interface Section { community: string; requests: Req[]; more_requests: number; members: Mem[]; more_members: number }
 
-  const rows = reqs.map(r => {
-    const where = [r.area && esc(r.area), r.near ? `<span class="near" style="background:${LIGHT.soft};color:${LIGHT.acc};border-radius:99px;padding:1px 8px;font-size:12px;font-weight:600">near you</span>` : ''].filter(Boolean).join(' ')
-    return `<tr><td class="row" style="padding:12px 0;border-top:1px solid ${LIGHT.line}">
-      <b style="color:${LIGHT.ink}">${esc(r.name)}</b> <span class="mute" style="color:${LIGHT.mute};font-size:14px">${where}</span><br>
+function sectionsOf(x: Record<string, unknown>): Section[] {
+  const fix = (o: Record<string, unknown>): Section => ({
+    community: str(o.community),
+    requests: (Array.isArray(o.requests) ? o.requests : []) as Req[], more_requests: num(o.more_requests),
+    members: (Array.isArray(o.members) ? o.members : []) as Mem[], more_members: num(o.more_members),
+  })
+  // New payloads have one section per community; older ones are a single flat community.
+  return Array.isArray(x.sections) ? (x.sections as Record<string, unknown>[]).map(fix) : [fix(x)]
+}
+
+function daily(x: Record<string, unknown>, site: string) {
+  const secs = sectionsOf(x).filter(c => c.requests.length || c.members.length || c.more_requests || c.more_members)
+  const nReq = secs.reduce((t, c) => t + c.requests.length + c.more_requests, 0)
+  const nMem = secs.reduce((t, c) => t + c.members.length + c.more_members, 0)
+  const where = secs.length === 1 ? secs[0].community : 'your communities'
+  const bits = [nReq && plural(nReq, 'new request'), nMem && plural(nMem, 'new member')].filter(Boolean).join(' and ') || 'Nothing new'
+  const subject = `${bits[0].toUpperCase()}${bits.slice(1)} in ${where}`
+  const h2 = (t: string, big = false) => `<h2 style="margin:${big ? '22px 0 2px' : '16px 0 4px'};font:700 ${big ? 21 : 18}px ${HEAD};color:${LIGHT.ink}">${t}</h2>`
+  const more = (n: number, what: string) => n > 0 ? p(`and ${plural(n, what)} more in the app`, true) : ''
+
+  const block = (c: Section) => {
+    const rows = c.requests.map(r => {
+      const w = [r.area && esc(r.area), r.near ? `<span class="near" style="background:${LIGHT.soft};color:${LIGHT.acc};border-radius:99px;padding:1px 8px;font-size:12px;font-weight:600">near you</span>` : ''].filter(Boolean).join(' ')
+      return `<tr><td class="row" style="padding:12px 0;border-top:1px solid ${LIGHT.line}">
+      <b style="color:${LIGHT.ink}">${esc(r.name)}</b> <span class="mute" style="color:${LIGHT.mute};font-size:14px">${w}</span><br>
       wants ${amt(r.amount, r.want)} for ${amt(r.gives, other(r.want))}<br>
       <span class="mute" style="color:${LIGHT.mute};font-size:14px">$ ${esc((r.usd_methods || []).join('/'))} · ₪ ${esc((r.ils_methods || []).join('/'))}</span>
     </td></tr>`
-  }).join('')
-  const people = mems.map(m => `<tr><td class="row" style="padding:10px 0;border-top:1px solid ${LIGHT.line}">
+    }).join('')
+    const people = c.members.map(m => `<tr><td class="row" style="padding:10px 0;border-top:1px solid ${LIGHT.line}">
       <b style="color:${LIGHT.ink}">${esc(m.name)}</b>${m.area ? ` <span class="mute" style="color:${LIGHT.mute};font-size:14px">${esc(m.area)}</span>` : ''}
       ${m.unverified ? `<span class="tag" style="background:${LIGHT.soft};color:${LIGHT.mute};border-radius:99px;padding:1px 8px;font-size:12px;margin-left:4px">unverified</span>` : ''}
     </td></tr>`).join('')
-  const more = (n: number, what: string) => n > 0 ? p(`and ${plural(n, what)} more in the app`, true) : ''
+    return (secs.length > 1 ? h2(esc(c.community), true) : '')
+      + (c.requests.length ? h2('Open requests') + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>` : '')
+      + more(c.more_requests, 'request')
+      + (c.members.length ? h2('New members') + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${people}</table>` : '')
+      + more(c.more_members, 'member')
+  }
 
   const body = h1('Good morning')
-    + p(`Here's what's new in ${esc(comm)} since yesterday.`, true)
-    + (reqs.length ? `<h2 style="margin:18px 0 4px;font:700 19px ${HEAD};color:${LIGHT.ink}">Open requests</h2>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>${more(num(x.more_requests), 'request')}` : '')
-    + (mems.length ? `<h2 style="margin:18px 0 4px;font:700 19px ${HEAD};color:${LIGHT.ink}">New members</h2>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${people}</table>${more(num(x.more_members), 'member')}` : '')
+    + p(`Here's what's new in ${esc(where)} since yesterday.`, true)
+    + secs.map(block).join('')
     + button(site, 'Open Zuz')
-  const text = `Good morning. New in ${comm} since yesterday:\n\n`
-    + (reqs.length ? 'Open requests\n' + reqs.map(r => `- ${r.name}${r.area ? ` (${r.area}${r.near ? ', near you' : ''})` : ''}: wants ${money(r.amount, r.want)} for ${money(r.gives, other(r.want))}, $ ${(r.usd_methods || []).join('/')}, ₪ ${(r.ils_methods || []).join('/')}`).join('\n') + '\n\n' : '')
-    + (mems.length ? 'New members\n' + mems.map(m => `- ${m.name}${m.area ? ` (${m.area})` : ''}${m.unverified ? ', unverified' : ''}`).join('\n') + '\n\n' : '')
-    + `Open Zuz: ${site}`
+  const textBlock = (c: Section) => (secs.length > 1 ? `== ${c.community} ==\n` : '')
+    + (c.requests.length ? 'Open requests\n' + c.requests.map(r => `- ${r.name}${r.area ? ` (${r.area}${r.near ? ', near you' : ''})` : ''}: wants ${money(r.amount, r.want)} for ${money(r.gives, other(r.want))}, $ ${(r.usd_methods || []).join('/')}, ₪ ${(r.ils_methods || []).join('/')}`).join('\n') + '\n' : '')
+    + (c.more_requests ? `and ${plural(c.more_requests, 'request')} more in the app\n` : '')
+    + (c.members.length ? 'New members\n' + c.members.map(m => `- ${m.name}${m.area ? ` (${m.area})` : ''}${m.unverified ? ', unverified' : ''}`).join('\n') + '\n' : '')
+    + (c.more_members ? `and ${plural(c.more_members, 'member')} more in the app\n` : '')
+  const text = `Good morning. New in ${where} since yesterday:\n\n` + secs.map(textBlock).join('\n') + `\nOpen Zuz: ${site}`
   return { subject, preheader: bits, body, text }
+}
+
+function survey(token: string, site: string) {
+  const link = `${site}/?survey=${encodeURIComponent(token)}`
+  const subject = 'How is Zuz working for you? (1 minute)'
+  const body = h1('How is Zuz working for you?')
+    + p('You finished your first swap a few days ago. Five quick questions help us make Zuz better for everyone in the community.')
+    + p('No sign-in needed. You can answer anonymously if you prefer.', true)
+    + button(link, 'Answer 5 questions')
+    + tip("We only ask once. Your answers go to the people who build Zuz, not to your community's admins.")
+  const text = `You finished your first swap a few days ago. Five quick questions help us make Zuz better. No sign-in needed, and you can answer anonymously.\n\nAnswer 5 questions: ${link}`
+  return { subject, preheader: 'Five quick questions, once.', body, text }
+}
+
+type Week = Record<string, unknown>
+const DAY = (d: unknown) => { const t = new Date(str(d) + 'T12:00:00Z'); return isNaN(+t) ? str(d) : t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) }
+
+function weekly(x: Record<string, unknown>, site: string) {
+  const w = (x.week || {}) as Week, v = (x.prev || {}) as Week, comm = str(x.community)
+  const pct = (a: unknown, b: unknown) => num(b) ? Math.round(100 * num(a) / num(b)) + '%' : '–'
+  const hrs = (h: unknown) => h == null ? '–' : num(h) < 1 ? 'under 1 h' : num(h) < 48 ? `${Math.round(num(h) * 10) / 10} h` : `${Math.round(num(h) / 24 * 10) / 10} days`
+  const delta = (k: string) => {
+    const d = num(w[k]) - num(v[k])
+    return d === 0 ? 'same as last week' : `${d > 0 ? '+' : '−'}${Math.abs(d)} vs last week`
+  }
+  const rows: [string, string, string][] = [
+    ['New members', `${num(w.new_members)} · ${num(w.approved)} approved`, delta('new_members')],
+    ['Requests posted', `${num(w.requests)} · ${pct(w.requests_with_offer, w.requests)} got an offer`, delta('requests')],
+    ['Swaps finished', `${num(w.swaps_finished)} of ${num(w.swaps_started)} started`, delta('swaps_finished')],
+    ['Cancelled · reported', `${num(w.swaps_cancelled)} · ${num(w.swaps_reported)}`, ''],
+    ['Median time to finish', hrs(w.median_hours), ''],
+    ['Volume finished', `${money(w.usd_volume, 'USD')} · ${money(w.ils_volume, 'ILS')}`, ''],
+    ['People with 2+ swaps', String(num(w.repeat_swappers)), ''],
+    ['Feedback', `${num(w.feedback)} · 👍 ${num(w.thumbs_up)} 👎 ${num(w.thumbs_down)}`, ''],
+  ]
+  const range = `${DAY(x.week_start)} – ${DAY(x.week_end)}`
+  const subject = `This week in Zuz: ${comm}, ${plural(num(w.swaps_finished), 'swap')} finished`
+  const table = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">` + rows.map(([k, val, d]) =>
+    `<tr><td class="row" style="padding:10px 0;border-top:1px solid ${LIGHT.line}">
+      <span class="mute" style="color:${LIGHT.mute};font-size:14px">${esc(k)}</span><br>
+      <b style="color:${LIGHT.ink};font-size:17px">${esc(val)}</b>${d ? ` <span class="mute" style="color:${LIGHT.mute};font-size:13px">${esc(d)}</span>` : ''}
+    </td></tr>`).join('') + '</table>'
+  const body = h1('This week in Zuz')
+    + p(`${esc(comm)} · ${esc(range)}`, true)
+    + table
+    + button(`${site}/#admin`, 'Open Stats')
+    + tip('Totals only. Zuz does not track what any one person does.')
+  const text = `This week in Zuz: ${comm}, ${range}\n\n` + rows.map(([k, val, d]) => `${k}: ${val}${d ? ` (${d})` : ''}`).join('\n') + `\n\nOpen Stats: ${site}/#admin`
+  return { subject, preheader: `${num(w.swaps_finished)} finished, ${num(w.new_members)} new members.`, body, text }
+}
+
+export const REASONS: Record<string, string> = {
+  no_show: "Didn't honour a swap", fake: 'Posting fake requests', scam: 'Scam or fraud',
+  not_member: "Doesn't belong in the community", admin: 'Complaint about an admin', other: 'Something else',
+}
+
+function personReport(x: Record<string, unknown>, site: string) {
+  const who = str(x.about_name), by = str(x.reporter_name), comm = str(x.community)
+  const why = REASONS[str(x.reason)] || REASONS.other
+  const subject = `${by} reported ${who} in ${comm}`
+  const body = h1(`${esc(by)} reported ${esc(who)}`)
+    + p(`${esc(comm)} · ${esc(why)}`, true)
+    + p(`Read what they wrote in the Admin tab, then decide what to do. ${esc(who)} can't see reports about them.`)
+    + button(`${site}/#admin`, 'Read the report')
+  const text = `${by} reported ${who} in ${comm}: ${why}.\n\nRead the report in the Admin tab: ${site}/#admin`
+  return { subject, preheader: why, body, text }
 }
 
 /* ---------- entry ---------- */
@@ -193,6 +282,9 @@ export function render(e: Outgoing, ctx: Ctx): Rendered {
     : e.kind === 'your_turn' ? yourTurn(x, site)
     : e.kind === 'new_member' ? newMember(x, site, false)
     : e.kind === 'nudge' ? newMember(x, site, true)
+    : e.kind === 'survey' ? survey(e.token, site)
+    : e.kind === 'weekly' ? weekly(x, site)
+    : e.kind === 'person_report' ? personReport(x, site)
     : daily(x, site)
   const unsub = unsubscribeUrl(ctx, e.token, e.list)
   const headers: Record<string, string> = {}

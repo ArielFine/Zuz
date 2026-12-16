@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { ago, bankLine, BankDetails, conv, Currency, fmt, IncomingOffer, Method, methodFor, other, Profile, Step, supabase, Swap } from '../lib'
 import { Arrow, Dialog, ErrorNote, Initial, Money, rpc, Trust, useAction, useLive, useToast } from '../ui'
+import { ReportDialog as ReportPerson } from './People'
 
 interface MyRequest { id: string; want: Currency; amount: number; filled: number; rate: number; usd_methods: Method[]; ils_methods: Method[]; status: string; created_at: string }
 interface OutOffer { id: string; amount: number; usd_method: Method; ils_method: Method; created_at: string
@@ -8,16 +9,20 @@ interface OutOffer { id: string; amount: number; usd_method: Method; ils_method:
 
 const SWAP_SELECT = '*, swap_steps(*), requester_p:profiles!swaps_requester_fkey(display_name), taker_p:profiles!swaps_taker_fkey(display_name)'
 
-async function loadAll(me: string) {
-  const [inc, reqs, outs, swaps] = await Promise.all([
-    rpc<IncomingOffer[]>('list_incoming_offers'),
-    supabase.from('requests').select('*').eq('user_id', me).in('status', ['open', 'filled']).order('created_at', { ascending: false }),
-    supabase.from('offers').select('id, amount, usd_method, ils_method, created_at, requests(want, rate, profiles(display_name))')
-      .eq('from_user', me).eq('status', 'pending').order('created_at', { ascending: false }),
-    supabase.from('swaps').select(SWAP_SELECT).order('created_at', { ascending: false }).limit(60),
+interface ToRate { swap_id: string; community_id: string; other_id: string; other_name: string; finished_at: string }
+
+async function loadAll(me: string, c: string) {
+  const [inc, reqs, outs, swaps, rate] = await Promise.all([
+    rpc<IncomingOffer[]>('list_incoming_offers', { p_community: c }),
+    supabase.from('requests').select('*').eq('user_id', me).eq('community_id', c).in('status', ['open', 'filled']).order('created_at', { ascending: false }),
+    supabase.from('offers').select('id, amount, usd_method, ils_method, created_at, requests!inner(want, rate, community_id, profiles(display_name))')
+      .eq('from_user', me).eq('status', 'pending').eq('requests.community_id', c).order('created_at', { ascending: false }),
+    supabase.from('swaps').select(SWAP_SELECT).eq('community_id', c).order('created_at', { ascending: false }).limit(60),
+    rpc<ToRate[]>('swaps_to_rate'),
   ])
   for (const r of [reqs, outs, swaps]) if (r.error) throw r.error
-  return { inc, reqs: reqs.data as MyRequest[], outs: outs.data as unknown as OutOffer[], swaps: swaps.data as unknown as Swap[] }
+  return { inc, reqs: reqs.data as MyRequest[], outs: outs.data as unknown as OutOffer[], swaps: swaps.data as unknown as Swap[],
+           toRate: rate.filter(x => x.community_id === c) }
 }
 
 /** True if `me` should act on this step now. */
@@ -30,7 +35,7 @@ export function canAct(s: Swap, st: Step, me: string) {
 }
 
 export default function Swaps({ me }: { me: Profile }) {
-  const { data, error } = useLive(() => loadAll(me.id), ['offers', 'requests', 'swaps', 'swap_steps'], [me.id])
+  const { data, error, reload } = useLive(() => loadAll(me.id, me.community_id), ['offers', 'requests', 'swaps', 'swap_steps'], [me.id, me.community_id])
   const { run, error: actErr } = useAction()
   const toast = useToast()
   if (!data) return error ? <ErrorNote error={error} /> : <p className="empty">Loading…</p>
@@ -40,6 +45,7 @@ export default function Swaps({ me }: { me: Profile }) {
   return (
     <>
       <ErrorNote error={error || actErr} />
+      {data.toRate.slice(0, 2).map(t => <HowDidItGo key={t.swap_id} t={t} community={me.community_id} onDone={reload} />)}
       <section>
         <h2>In progress</h2>
         {open.length ? open.map(s => <SwapView key={s.id} s={s} me={me.id} />)
@@ -283,5 +289,39 @@ function CancelDialog({ s, onClose }: { s: Swap; onClose: () => void }) {
       <div className="acts end"><button className="btn2" onClick={onClose}>Keep it</button>
         <button className="btn" disabled={busy} onClick={() => run(async () => { await rpc('cancel_swap', { p_swap: s.id }); toast('Swap cancelled'); onClose() })}>Cancel swap</button></div>
     </Dialog>
+  )
+}
+
+/** Once per finished swap: a one-tap thumbs up or down, an optional comment, or dismiss. */
+function HowDidItGo({ t, community, onDone }: { t: ToRate; community: string; onDone: () => void }) {
+  const [rating, setRating] = useState<'up' | 'down' | null>(null)
+  const [comment, setComment] = useState('')
+  const [report, setReport] = useState(false)
+  const { busy, error, run } = useAction()
+  const toast = useToast()
+  const send = (r: 'up' | 'down' | null, c = '') => run(async () => {
+    await rpc('rate_swap', { p_swap: t.swap_id, p_rating: r, p_comment: c || null })
+    if (r) toast('Thanks for telling us')
+    onDone()
+  })
+  return (
+    <div className="rate-card" role="group" aria-label={`How did your swap with ${t.other_name} go?`}>
+      <button className="x" aria-label="Dismiss" disabled={busy} onClick={() => send(null)}>×</button>
+      <b>How did it go with {t.other_name}?</b>
+      {!rating ? <div className="thumbs">
+        <button className="btn2" aria-label="It went well" onClick={() => setRating('up')}>👍</button>
+        <button className="btn2" aria-label="It didn't go well" onClick={() => setRating('down')}>👎</button>
+      </div> : <>
+        <label htmlFor={`rc-${t.swap_id}`} className="small">{rating === 'up' ? 'Anything to add? (optional)' : 'What went wrong? (optional)'}</label>
+        <textarea id={`rc-${t.swap_id}`} rows={2} maxLength={2000} value={comment} onChange={e => setComment(e.target.value)} />
+        <div className="acts" style={{ marginBlockStart: 8 }}>
+          <button className="btn" disabled={busy} onClick={() => send(rating, comment)}>Send</button>
+          {rating === 'down' && <button className="btn2" onClick={() => setReport(true)}>Report {t.other_name}</button>}
+        </div>
+      </>}
+      <p className="small" style={{ marginBlockEnd: 0 }}>Goes to the people who make Zuz{rating === 'down' ? '. To warn the admins, use Report' : ''}.</p>
+      <ErrorNote error={error} />
+      {report && <ReportPerson person={{ id: t.other_id, name: t.other_name }} community={community} onClose={() => setReport(false)} />}
+    </div>
   )
 }

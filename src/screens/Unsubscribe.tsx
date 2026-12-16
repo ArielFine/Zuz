@@ -3,7 +3,7 @@ import { errText, SITE_URL } from '../lib'
 import { ErrorNote, rpc, Wordmark } from '../ui'
 
 const WHAT: Record<string, string> = {
-  daily: 'the daily update', swaps: 'swap emails', admin: 'new-member alerts', all: 'any emails from Zuz',
+  daily: 'the daily update', swaps: 'swap emails', admin: 'admin alerts', surveys: 'survey emails', weekly: 'the weekly report', all: 'any emails from Zuz',
 }
 
 /** Opened from the link at the bottom of every email. No sign-in needed: the link's token is enough. */

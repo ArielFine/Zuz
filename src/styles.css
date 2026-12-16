@@ -188,3 +188,70 @@ section + section { margin-block-start: 36px }
 .unsub { text-align: center }
 .notice.warn { grid-template-columns: minmax(0, 1fr); border-inline-start-color: #c2410c }
 .notice.warn code { font-size: .9em; overflow-wrap: anywhere }
+
+/* Community switcher */
+.switcher { position: relative; margin-block-end: 16px }
+.here { display: flex; align-items: center; gap: 8px; inline-size: 100%; min-block-size: 48px; padding-block: 6px; padding-inline: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); text-align: start; flex-wrap: wrap }
+.here b { font-family: var(--head); font-size: 19px; font-weight: 700 }
+.here .small { inline-size: 100%; line-height: 1; margin-block-end: -2px }
+.here svg { inline-size: 18px; block-size: 18px; margin-inline-start: auto; color: var(--mute) }
+.here .tag { margin: 0 }
+.menu { position: absolute; z-index: 6; inset-inline: 0; inset-block-start: calc(100% + 6px); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px #0003; padding: 6px; display: grid }
+.menu button, .menu a { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; text-align: start; min-block-size: 48px; padding-inline: 12px; border-radius: 10px; color: var(--ink); text-decoration: none; background: none }
+.menu button[aria-checked=true] { background: var(--soft); font-weight: 600 }
+.menu a { border-block-start: 1px solid var(--line); border-radius: 0; color: var(--ink); font-weight: 500 }
+.menu a + a { border-block-start: 0 }
+.waitcard { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 20px }
+.waitcard h2 { margin-block-start: 0 }
+.foot { margin-block-start: 40px; text-align: center; font-size: 14px; color: var(--mute) }
+.foot a { color: var(--mute); text-underline-offset: 3px; display: inline-block; min-block-size: 36px; line-height: 36px }
+
+/* Browse */
+.communities li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding-block: 14px }
+.communities .tag { margin: 0 }
+
+/* People */
+.person .acts .btn2 { min-block-size: 38px; padding-inline: 14px }
+
+/* Feedback, reports, survey */
+.reasons { display: grid; gap: 6px; margin-block: 12px }
+.reasons label, label.inline { display: flex; gap: 10px; align-items: center; margin: 0; font-weight: 400 }
+.reasons label { border: 1px solid var(--line); border-radius: 12px; padding-block: 10px; padding-inline: 12px; background: var(--surface) }
+.reasons input, label.inline input { inline-size: auto; min-block-size: 0; accent-color: var(--acc) }
+label.inline { margin-block: 16px }
+.survey fieldset { border: 0; padding: 0; margin: 22px 0 0 }
+.survey legend { font-weight: 600; margin-block-end: 8px; padding: 0 }
+.scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px }
+.scale label { margin: 0; position: relative }
+.scale input { position: absolute; opacity: 0; inline-size: 1px; block-size: 1px }
+.scale span { display: grid; place-items: center; min-block-size: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-weight: 600; font-size: 18px; cursor: pointer }
+.scale input:checked + span { background: var(--acc); border-color: var(--acc); color: var(--on-acc) }
+.scale input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px }
+.ends { display: flex; justify-content: space-between; margin-block-start: 4px }
+.rate-card { position: relative; background: var(--surface); border: 1px solid var(--line); border-inline-start: 4px solid var(--acc); border-radius: 16px; padding-block: 14px; padding-inline: 16px 44px; margin-block-end: 14px }
+.rate-card b { display: block; font-size: 17px }
+.rate-card .x { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; inline-size: 44px; min-block-size: 44px; padding: 0; font-size: 24px; color: var(--mute); background: none }
+.thumbs { display: flex; gap: 10px; margin-block-start: 10px }
+.thumbs .btn2 { font-size: 24px; min-inline-size: 64px }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-block-end: 8px }
+.chips button { min-block-size: 36px; padding-inline: 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--mute); font-size: 14px }
+.chips button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink) }
+.feedback li { padding-block: 12px }
+.feedback .kind { color: var(--ink) }
+
+/* Stats */
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px }
+.chart { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; min-inline-size: 0 }
+.chart figcaption b { font-size: 15px; line-height: 1.25 }
+.chart figcaption { display: grid; gap: 2px }
+.readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-block: 8px 6px; min-block-size: 30px }
+.readout b { font-size: 20px; font-variant-numeric: tabular-nums }
+.readout .small:first-child { inline-size: 100% }
+.chart svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; margin-block-start: auto }
+.chart g { cursor: default; outline: none }
+.chart g:focus-visible rect { stroke: var(--ink); stroke-width: 2 }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--surface) }
+.tablewrap table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; inline-size: 100% }
+.tablewrap th, .tablewrap td { padding-block: 8px; padding-inline: 10px; text-align: end; white-space: nowrap; border-block-end: 1px solid var(--line) }
+.tablewrap th[scope=row] { text-align: start; font-weight: 500; position: sticky; inset-inline-start: 0; background: var(--surface) }
+.tablewrap thead th { color: var(--mute); font-weight: 500 }

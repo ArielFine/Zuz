@@ -8,7 +8,7 @@ const round = (n: number, c: Currency) => String(Math.round(n * (c === 'USD' ? 1
 const cap = (s: string) => s.replace(/\b\w/g, c => c.toUpperCase())
 
 export default function Board({ me, rate, go }: { me: Profile; rate: number; go: (v: string) => void }) {
-  const { data, error, reload } = useLive(() => rpc<BoardRow[]>('list_requests'), ['requests', 'vouches'])
+  const { data, error, reload } = useLive(() => rpc<BoardRow[]>('list_requests', { p_community: me.community_id }), ['requests', 'vouches'], [me.community_id])
   const [have, setHave] = useState<Currency>('ILS')
   const [haveAmt, setHaveAmt] = useState('')
   const [wantAmt, setWantAmt] = useState('')

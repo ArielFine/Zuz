@@ -15,6 +15,16 @@ const samples: Outgoing[] = [
   { ...base, list: 'daily', kind: 'daily', payload: { ...secrets, community: 'Jerusalem swaps', area: 'Katamon',
     requests: [{ name: 'Shira', want: 'USD', amount: 300, gives: 1080, usd_methods: ['Zelle'], ils_methods: ['Bit', 'Cash'], area: 'Katamon', near: true, ...secrets }],
     more_requests: 2, members: [{ name: '<Eli>', area: 'Talpiot', unverified: true }], more_members: 0 } },
+  { ...base, list: 'daily', kind: 'daily', payload: { ...secrets, area: 'Katamon', sections: [
+    { community: 'Jerusalem swaps', requests: [{ name: 'Shira', want: 'ILS', amount: 500, gives: 140, usd_methods: ['Zelle'], ils_methods: ['Bit'], area: null, near: false, ...secrets }], more_requests: 0, members: [], more_members: 0 },
+    { community: 'Old City', requests: [], more_requests: 0, members: [{ name: 'Gil', area: null, unverified: true, ...secrets }], more_members: 1 },
+  ] } },
+  { ...base, list: 'surveys', kind: 'survey', payload: { ...secrets, first_swap_at: '2026-12-01' } },
+  { ...base, list: 'weekly', kind: 'weekly', payload: { ...secrets, community: 'Jerusalem swaps', week_start: '2026-12-06', week_end: '2026-12-12',
+    week: { new_members: 4, approved: 3, requests: 10, requests_with_offer: 7, swaps_started: 6, swaps_finished: 5, swaps_cancelled: 1, swaps_reported: 0,
+            median_hours: 20.5, usd_volume: 1200, ils_volume: 4300, repeat_swappers: 2, feedback: 3, thumbs_up: 2, thumbs_down: 1, ...secrets },
+    prev: { new_members: 2, requests: 10, swaps_finished: 6 } } },
+  { ...base, list: 'admin', kind: 'person_report', payload: { ...secrets, body: 'SECRET REPORT TEXT', reporter_name: 'Dina', about_name: 'Eli', reason: 'no_show', community: 'Jerusalem swaps' } },
 ]
 
 describe('email templates', () => {
@@ -47,6 +57,24 @@ describe('email templates', () => {
     expect(daily.html).toContain('&lt;Eli&gt;')       // names are escaped
     expect(daily.html).not.toContain('<Eli>')
     expect(daily.html).toContain('unverified')
+    expect(daily.html).toContain('https://zuz.example/#feedback')   // every email links to feedback
+  })
+
+  it('new kinds', () => {
+    const [many, survey, weekly, report] = samples.slice(6).map(e => render(e, ctx))
+    expect(many.subject).toBe('1 new request and 2 new members in your communities')
+    expect(many.html).toContain('Old City')
+    expect(many.text).toContain('== Old City ==')
+    expect(survey.html).toContain('https://zuz.example/?survey=tok-123')
+    expect(survey.html).toContain('?unsubscribe=tok-123&amp;list=surveys')
+    expect(weekly.subject).toBe('This week in Zuz: Jerusalem swaps, 5 swaps finished')
+    expect(weekly.html).toContain('70% got an offer')
+    expect(weekly.html).toContain('+2 vs last week')
+    expect(weekly.html).toContain('https://zuz.example/#admin')
+    expect(weekly.html).toContain('$1,200')
+    expect(report.subject).toBe('Dina reported Eli in Jerusalem swaps')
+    expect(report.html + report.text).not.toContain('SECRET REPORT TEXT')   // only names and the reason
+    expect(report.html).toContain("Didn&#39;t honour a swap")
   })
 })
 

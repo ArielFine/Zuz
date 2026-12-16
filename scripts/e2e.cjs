@@ -227,13 +227,13 @@ const tab = (p, name) => p.click(`nav >> text=${name}`)
   await eli.click('.dialog button:has-text("Nudge the admin")')
   await eli.waitForSelector('.dialog >> text=The admins got a note from you')
   await eli.click('.dialog button:has-text("OK")')
-  await tab(avi, 'Me')
+  await tab(avi, 'People')
   await avi.waitForSelector('.rows li:has-text("Eli") .tag:has-text("unverified")')
   log('Eli is in, unverified and blocked from swapping (the database tests cover the rules); others see the label')
 
   // 9. More activity for the emails: Dina posts two requests, Avi takes one.
   const dinaId = sql(`select id from profiles where display_name = 'Dina'`)
-  const comm = sql(`select community_id from profiles where display_name = 'Dina'`)
+  const comm = sql(`select id from communities where name = 'Jerusalem swaps'`)
   sql(`insert into requests (user_id, community_id, want, amount, rate, usd_methods, ils_methods, area) values
        ('${dinaId}', '${comm}', 'USD', 50, 3.6, '{Zelle}', '{Bit}', 'Katamon'),
        ('${dinaId}', '${comm}', 'ILS', 720, 3.6, '{Zelle}', '{Bit,Cash}', 'Katamon')`)
@@ -245,6 +245,7 @@ const tab = (p, name) => p.click(`nav >> text=${name}`)
   log('Avi took Dina\'s $50 request')
 
   if (EMAILS) await checkEmails({ b, code })
+  await moreCommunities({ b, avi, dina, eli })
 
   console.log(errors.length ? 'PAGE ERRORS:\n' + errors.join('\n') : 'no page errors')
   await b.close()
@@ -253,14 +254,15 @@ const tab = (p, name) => p.click(`nav >> text=${name}`)
 
 /* ---------- emails: database -> scheduled job -> send-emails function -> (mock) Resend ---------- */
 
-async function checkEmails({ b }) {
+async function flush() {
   const secret = sql(`select decrypted_secret from vault.decrypted_secrets where name = 'zuz_cron_secret'`)
-  const flush = async () => {
-    for (let i = 0; i < 10; i++) {
-      const r = await getJSON(FN, { method: 'POST', headers: { 'x-zuz-cron': secret } })
-      if (!r.claimed) return
-    }
+  for (let i = 0; i < 10; i++) {
+    const r = await getJSON(FN, { method: 'POST', headers: { 'x-zuz-cron': secret } })
+    if (!r.claimed) return
   }
+}
+
+async function checkEmails({ b }) {
   // The scheduled job wakes the function every minute while emails wait. Give it the chance to.
   for (let i = 0; i < 80 && sql(`select count(*) from net._http_response where status_code = 200`) === '0'; i++) await new Promise(r => setTimeout(r, 1000))
   const byCron = Number(sql(`select count(*) from net._http_response where status_code = 200`))
@@ -310,4 +312,148 @@ async function checkEmails({ b }) {
   fs.mkdirSync(path.join(OUT, 'mail'), { recursive: true })
   for (const m of mails) fs.writeFileSync(path.join(OUT, 'mail', `${m.id}.json`), JSON.stringify(m))
   log('emails saved to', path.join(OUT, 'mail'))
+}
+
+/* ---------- several communities, Browse, People you know, feedback, survey, Stats, weekly report ---------- */
+
+async function moreCommunities({ b, avi, dina, eli }) {
+  const expect = (ok, what) => { if (!ok) throw new Error('check failed: ' + what); log('ok:', what) }
+  const role = (who, c) => sql(`select m.role from community_members m join profiles p on p.id = m.user_id join communities c on c.id = m.community_id
+                                where p.display_name = '${who}' and c.name = '${c}'`)
+  const switchTo = async (p, name) => {
+    await p.click('.switcher .here')
+    await p.click(`.menu button:has-text("${name}")`)
+    await p.waitForSelector(`.switcher .here b:has-text("${name}")`)
+  }
+
+  // Avi describes Jerusalem swaps and lists it in Browse (communities start unlisted).
+  await tab(avi, 'Admin')
+  await avi.fill('#cs-desc', 'Dollars and shekels between neighbours in Jerusalem.')
+  await avi.click('section:has(#cs-desc) button:has-text("Save")')
+  await avi.click('#cs-listed')
+  await avi.waitForSelector('#cs-listed[aria-checked="true"]')
+  expect(sql(`select listed::text || ' ' || description from communities where name = 'Jerusalem swaps'`).startsWith('true Dollars'), 'admin lists the community with a description')
+
+  // Avi starts a second community from the switcher, and lists it too.
+  await avi.click('.switcher .here')
+  await avi.click('.menu a:has-text("start a community")')
+  await avi.click('text=Start a new community')
+  if (await avi.locator('#name').count()) throw new Error('asked for a name again')
+  await avi.fill('#cname', 'Old City')
+  await avi.click('button:has-text("Create community")')
+  await avi.waitForSelector('.switcher .here b:has-text("Old City")')
+  await tab(avi, 'Admin')
+  await avi.fill('#cs-desc', 'Swaps around the Old City and the Jewish Quarter.')
+  await avi.click('section:has(#cs-desc) button:has-text("Save")')
+  await avi.click('#cs-listed')
+  await avi.waitForSelector('#cs-listed[aria-checked="true"]')
+  log('Avi now runs two communities')
+
+  // Eli (still unverified in Jerusalem swaps) browses and asks to join Old City.
+  await eli.click('footer a:has-text("Browse communities")')
+  await eli.waitForSelector('.communities li:has-text("Old City")')
+  const listed = await eli.locator('.communities li').allTextContents()
+  log('Eli sees in Browse:', listed.map(t => t.replace(/\s+/g, ' ').trim()).join(' | '))
+  expect(listed.length === 2, 'Browse shows the two listed communities')
+  if (!listed[0].includes("you're in · unverified")) throw new Error('Jerusalem swaps should say Eli is in, unverified')
+  await eli.click('.communities li:has-text("Old City") button:has-text("Ask to join")')
+  await eli.waitForSelector('.switcher .here b:has-text("Old City")')   // straight to the waiting card
+  await eli.waitForSelector('.waitcard')
+  expect(await eli.locator('nav').count() === 0 || !(await eli.locator('.req').count()), 'a Browse joiner sees nothing inside until approved')
+  expect(role('Eli', 'Old City') === 'pending', 'Eli is pending in Old City')
+
+  // Avi approves Eli in Old City. That does not approve Eli in Jerusalem swaps.
+  await tab(avi, 'Admin')
+  await avi.waitForSelector('.waiting:has-text("Eli")', { timeout: 15000 })
+  await avi.click('.waiting:has-text("Eli") button:has-text("Approve")')
+  await avi.waitForSelector('text=Eli approved')
+  await eli.waitForSelector('.waitcard', { state: 'detached', timeout: 15000 })
+  expect(role('Eli', 'Old City') === 'member' && role('Eli', 'Jerusalem swaps') === 'pending', 'approval in one community does not carry to another')
+
+  // Dina marks Avi "I know them"; People you know lists Avi.
+  await tab(dina, 'People')
+  await dina.click('.rows li:has-text("Avi") button:has-text("I know them")')
+  await dina.waitForSelector('.rows li:has-text("Avi") >> text=You know them')
+  expect((await dina.textContent('section:has(h2:has-text("People you know"))')).includes('Avi'), 'People you know shows Avi')
+
+  // Dina sends feedback with a screenshot, rates the finished swap, and reports Eli.
+  await dina.click('footer a:has-text("Send feedback")')
+  await dina.click('label:has-text("Idea")')
+  await dina.fill('#fb-body', 'Show the rate history on the board')
+  await dina.setInputFiles('#fb-shot', RECEIPT)
+  await dina.click('button:has-text("Send feedback")')
+  await dina.waitForSelector('h1:has-text("Thank you")')
+  expect(sql(`select count(*) from feedback where kind = 'idea' and screenshot_path is not null`) === '1', 'feedback saved with its screenshot')
+
+  await tab(dina, 'Swaps')
+  await dina.waitForSelector('.rate-card')
+  await dina.click('.rate-card button[aria-label="It went well"]')
+  await dina.fill('.rate-card textarea', 'Quick and easy')
+  await dina.click('.rate-card button:has-text("Send")')
+  await dina.waitForSelector('.rate-card', { state: 'detached' })
+  await tab(avi, 'Board'); await switchTo(avi, 'Jerusalem swaps')
+  await tab(avi, 'Swaps')
+  await avi.waitForSelector('.rate-card')
+  await avi.click('.rate-card button[aria-label="Dismiss"]')
+  await avi.waitForSelector('.rate-card', { state: 'detached' })
+  expect(sql(`select string_agg(coalesce(rating, 'dismissed'), ',' order by rating) from feedback where kind = 'swap'`) === 'up,dismissed', 'post-swap card: one 👍, one dismissed, each shown once')
+
+  await tab(dina, 'People')
+  await dina.click('.rows li:has-text("Eli") button:has-text("Report")')
+  await dina.click('.dialog label:has-text("Posting fake requests")')
+  await dina.fill('#rp-body', 'Posted a request they never meant to swap')
+  await dina.click('.dialog button:has-text("Send report")')
+  await dina.waitForSelector('.dialog', { state: 'detached' })
+
+  // Avi, as admin, sees the report about Eli but not Dina's idea. As app owner, sees everything.
+  await tab(avi, 'Admin')
+  await avi.waitForSelector('h2:has-text("Reports about people")')
+  await avi.waitForSelector('.feedback li:has-text("Eli")', { timeout: 15000 })
+  const adminView = await avi.textContent('section:has(h2:has-text("Reports about people"))')
+  expect(adminView.includes('Eli') && !adminView.includes('rate history'), 'admins see reports about people, not app feedback')
+  sql(`insert into app_owners (user_id) select id from profiles where display_name = 'Avi' on conflict do nothing`)
+  await avi.reload(); await avi.waitForSelector('nav'); await tab(avi, 'Admin')
+  await avi.waitForSelector('h2:has-text("Feedback")')
+  await avi.waitForSelector('.feedback >> text=rate history')
+  await avi.click('.chips button:has-text("Idea")')
+  await avi.waitForSelector('.feedback li:has-text("never meant")', { state: 'detached' })
+  expect(await avi.locator('.feedback li').count() === 1 && (await avi.textContent('.feedback')).includes('rate history'), 'owner sees all feedback and filters it by type')
+  await avi.waitForSelector('h2:has-text("Stats")')
+  expect(await avi.locator('.chart svg').count() >= 8, 'Stats shows 8 charts')
+
+  if (!EMAILS) return
+  // The survey, 3 days after a first finished swap: once per person, and it works signed out.
+  await fetch(MOCK + '/emails', { method: 'DELETE' })
+  const later = `now() + interval '4 days'`
+  const s1 = sql(`select enqueue_surveys(${later})`), s2 = sql(`select enqueue_surveys(${later})`)
+  expect(s1 === '2' && s2 === '0', `survey queued for Avi and Dina once (${s1}, then ${s2})`)
+  // Sunday morning, Israel time: the weekly report, to admins only.
+  const sunday = sql(`select ((date_trunc('week', now() at time zone 'Asia/Jerusalem') + interval '6 days 9 hours 30 minutes') at time zone 'Asia/Jerusalem')`)
+  const w1 = sql(`select enqueue_weekly('${sunday}')`), w2 = sql(`select enqueue_weekly('${sunday}')`)
+  expect(w1 === '2' && w2 === '0', `weekly report queued once per community Avi runs (${w1}, then ${w2})`)
+  await flush()
+  const mails = await getJSON(MOCK + '/emails')
+  const to = who => mails.filter(m => [].concat(m.to).join(',').startsWith(who + '@'))
+  for (const w of ['avi', 'dina', 'eli']) log(`${w}: ${to(w).map(m => m.subject).join(' | ')}`)
+  expect(to('avi').filter(m => /^This week in Zuz/.test(m.subject)).length === 2 && !to('dina').concat(to('eli')).some(m => /This week/.test(m.subject)), 'weekly report only to admins')
+  const report = to('avi').find(m => /reported Eli/.test(m.subject))
+  expect(report && !/never meant/.test(report.html + report.text), 'admin told about the report, without what was written')
+  expect(!to('eli').some(m => /reported/.test(m.subject)), 'the reported person is not told')
+  expect(!/dina@example\.com|050-555-0102|Hapoalim|123456|receipt/i.test(JSON.stringify(mails)), 'no payment handles, bank details or receipts in any email')
+
+  const survey = to('dina').find(m => /survey|How is Zuz/.test(m.subject))
+  const link = survey.text.match(/https?:\/\/\S+\?survey=\S+/)[0]
+  const p = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage()
+  await p.goto(link.replace(SITE + '/', URL))
+  await p.waitForSelector('h1:has-text("How is Zuz working for you?")')
+  await p.click('fieldset:has-text("easy") .scale label:has-text("5")')
+  await p.click('label:has-text("Maybe")')
+  await p.fill('#sv-missing', 'Rate alerts')
+  await p.click('button:has-text("Send answers")')
+  await p.waitForSelector('text=Your answers were sent')
+  expect(sql(`select count(*) from survey_done`) === '1' && sql(`select count(*) from feedback where kind = 'survey' and user_id is not null`) === '1', 'survey answered signed out, from the email link, once')
+  await p.goto(link.replace(SITE + '/', URL))
+  await p.waitForSelector('text=You already answered')
+  fs.mkdirSync(path.join(OUT, 'mail'), { recursive: true })
+  for (const m of mails) fs.writeFileSync(path.join(OUT, 'mail', `${m.id}.json`), JSON.stringify(m))
 }

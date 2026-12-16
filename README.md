@@ -3,7 +3,8 @@
 A zuz is a silver coin from the Talmud, the everyday money of its time.
 
 A closed community board for swapping dollars and shekels between neighbours.
-People sign in with Google and join with an invite link. They can look around and set up
+People sign in with Google and join with an invite link, or find a listed community under
+"Browse communities". One person can belong to several communities. They can look around and set up
 their profile straight away; an admin approves them before their first swap. Members post
 requests, make partial offers, and run each swap through a step-by-step checklist. A daily
 email lists new requests, and swap emails say when money was sent to you or it's your turn.
@@ -29,6 +30,7 @@ transmission in both the US and Israel.
 
 ### Unverified members
 
+Approval is per community: being approved in one doesn't approve you in another.
 Anyone with the invite link gets in right away, as an **unverified** member. Until an admin approves
 them they can browse the board and the member list and fill in their profile, but they can't post,
 offer, take a request, accept an offer, vouch, or take part in a swap. Trying shows a popup with a
@@ -38,6 +40,50 @@ Others see an "unverified" label next to their name.
 
 All of these rules are enforced in the database (`supabase/migrations/0001_init.sql` and
 `0004_open_joining.sql`), not only in the app, so a modified app can't skip them.
+
+Someone who asks to join from **Browse communities** (without an invite) sees nothing inside that
+community, not the board and not who's in it, until an admin approves them. If a member later sends
+them the invite link, opening it lets them look around while they wait.
+
+### Several communities
+
+- A person can be in any number of communities, with a role in each (unverified, member, admin).
+  A switcher at the top picks the community; the board, requests and swaps belong to one community.
+- Admins choose **Listed** (shown in Browse with its name, short description and member count) or
+  **Unlisted** (invite link only, the default) in the Admin tab.
+- Member lists show names only, never contact or payment details, and only to people in that community.
+- **"I know them" travels with the person.** You can only mark someone you're approved alongside in a
+  community. Once given, it counts in every community you both belong to, as long as you're both still
+  approved together in at least one. If one of you is removed from your only shared community, it stops
+  counting until you share one again. Swaps with no shared community never use it.
+- **People you know** (People tab) lists people you share a community with and people who marked
+  "I know them" for each other with you. There is no search, and no contact upload: nobody can find
+  you who doesn't already share a community with you.
+
+### Feedback and reports
+
+- **Send feedback** (Me tab, the footer link on every screen, and the bottom of every email): something broke,
+  an idea, or how it looks, with an optional screenshot. Only the app owners see it.
+- **Report a person** (People tab, or after a swap that went badly): didn't honour a swap, fake requests,
+  scam, doesn't belong, a problem with an admin, or something else. Reports go to that community's admins
+  and the app owners, never to the person reported. A complaint about an admin goes to the app owners only.
+  Admins get an email with the names and the reason, never what was written.
+- **How did it go?** After a finished swap both people get a one-tap 👍 / 👎 card, shown once per swap.
+- **Survey.** Three days after someone's first finished swap, one email with a link to a 5-question survey.
+  It works without signing in, can be sent anonymously, and goes out once per person. Members can turn
+  survey emails off.
+- **App owners** are the people who run Zuz itself, set in the database, not in the app:
+  ```sql
+  insert into app_owners (user_id) select id from auth.users where email = 'you@example.com';
+  ```
+
+### Stats
+
+The Admin tab has weekly totals for the last 8 weeks (Sunday to Saturday, Israel time): new and approved
+members, requests and the share that got an offer, swaps started, finished, cancelled and reported,
+median time to finish, $ and ₪ finished, people with 2 or more finished swaps, and feedback with the
+👍 / 👎 split. Totals only, nothing per person. Admins see their own community; app owners can see all.
+Each Sunday morning admins get a "This week in Zuz" email with the same headline numbers (switch on the Me tab).
 
 ### Bank accounts
 
@@ -50,7 +96,7 @@ They are never put in emails.
 
 ```
 src/                     React web app (installable to a phone's home screen)
-  screens/               Login, Join, Board, Swaps, Profile (Me), Admin
+  screens/               Login, Join, Browse, Board, Swaps, People, Profile (Me), Admin, Stats, Feedback, Survey
   styles.css             Look: shekel blue, dollar green, one brass accent; logical CSS properties for a later RTL version
   search.ts              Reads plain-language searches like "send me $300 for Bit"
 supabase/migrations/     Database tables, security rules and swap logic
@@ -59,6 +105,10 @@ supabase/migrations/     Database tables, security rules and swap logic
   0006_emails.sql        Email settings, the outbox, who gets which email
   0007_email_schedule.sql  pg_cron jobs that send the emails
   0008_email_health.sql  Sender waits instead of failing until set up; admins see stuck emails
+  0009_communities.sql   Several communities per person, roles per community, Browse, People you know
+  0010_feedback.sql      Feedback, reports about people, post-swap rating, the survey, app owners
+  0011_feedback_storage.sql  Private storage for feedback screenshots
+  0012_stats.sql         Weekly totals and the weekly email to admins
 supabase/functions/send-emails/  Edge Function that renders and sends queued emails via Resend
 supabase/tests/          Scenario tests for the trust rules, approval and emails
 scripts/test-db.sh       Runs those tests against any local Postgres
@@ -73,7 +123,7 @@ Vercel or Netlify (hosts the web app). Below, `<project-ref>` is the ID in your 
 for example `https://zuz.vercel.app`.
 
 1. **Supabase.** Create a project at supabase.com. In the SQL editor, run
-   every file in `supabase/migrations/` in order: `0001_init.sql` through `0008_email_health.sql`.
+   every file in `supabase/migrations/` in order: `0001_init.sql` through `0012_stats.sql`.
    Emails also need one line of SQL with your own project ID; see **Emails, step 4** below.
    Or with the CLI: `npx supabase link --project-ref <project-ref>` then `npx supabase db push`.
 2. **Google sign-in.** In [Google Cloud Console](https://console.cloud.google.com), create a project, then:
@@ -108,10 +158,11 @@ for example `https://zuz.vercel.app`.
 
 ### Emails
 
-Zuz sends five kinds of email to each member's Google address: a daily update around 8am Israel time
-(skipped when nothing is new), "money was sent to you", a reminder when a swap has waited on you for
-24 hours (at most once a day per swap), and, to admins, new members and nudges. Members turn the daily
-update and swap emails on or off on the Me tab; every email has an unsubscribe link that works without
+Zuz emails each member's Google address: a daily update around 8am Israel time covering all their
+communities (skipped when nothing is new), "money was sent to you", a reminder when a swap has waited
+on you for 24 hours (at most once a day per swap), and the one-time survey. Admins also get new members,
+nudges, reports about people, and the Sunday "This week in Zuz" report. Members turn each kind on or off
+on the Me tab; every email has an unsubscribe link that works without
 signing in. Banned members get nothing. Emails never contain payment handles, bank details or receipts.
 
 How it works: the database queues each email in `email_outbox` (one row per email, with a unique key,
@@ -208,10 +259,12 @@ Tests:
 
 ```bash
 npm test          # search, phone-number parsing, sign-in settings, share links, email rendering
-npm run test:db   # trust rules, approval, nudges, bank details and who gets which email,
+npm run test:db   # trust rules, approval, nudges, bank details, who gets which email, several
+                  # communities, Browse, feedback visibility, the survey and the weekly report,
                   # against a local Postgres (psql must be able to create databases)
 npx supabase db reset && npm run test:e2e   # three people sign in, join, get approved, post and finish a swap
-                                            # in a browser, then check every email that went out
+                                            # in a browser, check every email that went out, then a second
+                                            # community, Browse, feedback, reports, the survey, Stats and the weekly email
 ```
 
 The browser test needs Playwright with Chromium installed (`npm i -D playwright && npx playwright install chromium`),
@@ -233,4 +286,4 @@ in `docs/screenshots/emails/`.
 - WhatsApp or text notifications. Email covers swaps and the daily update.
 - Hebrew interface. The layout already uses logical CSS properties, so it mostly needs translated text and `dir="rtl"`.
 - Admins viewing receipts when they handle a report.
-- Ratings after a swap, beyond the finished-swap count.
+- Showing ratings to other members. The post-swap 👍 / 👎 goes only to the app owners.

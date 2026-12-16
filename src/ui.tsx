@@ -147,14 +147,15 @@ export function HowTrust({ onClose }: { onClose: () => void }) {
   )
 }
 
-/* ---------- sharing ---------- */
+/* ---------- the community you're looking at ---------- */
 
-let communityInfo: Promise<{ name: string; invite_code: string }> | null = null
-const loadCommunity = () => communityInfo ??= (async () => {
-  const { data, error } = await supabase.from('communities').select('name, invite_code').single()
-  if (error) { communityInfo = null; throw error }
-  return data as { name: string; invite_code: string }
-})()
+export interface Here { id: string; name: string; role: Profile['role']; via: string; isOwner: boolean }
+const HereCtx = createContext<Here>({ id: '', name: '', role: 'member', via: 'invite', isOwner: false })
+export const HereProvider = HereCtx.Provider
+/** The community currently picked in the switcher. */
+export const useHere = () => useContext(HereCtx)
+
+/* ---------- sharing ---------- */
 
 const ShareIcon = () =>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -163,11 +164,12 @@ const ShareIcon = () =>
 /** "Share Zuz": the phone's share sheet where there is one, WhatsApp otherwise. */
 export function ShareButton({ className = 'btn2 share', label = 'Share Zuz' }: { className?: string; label?: string }) {
   const toast = useToast()
+  const here = useHere()
   const share = async () => {
     try {
-      const c = await loadCommunity()
-      const link = inviteUrl(c.invite_code)
-      const text = shareMessage(c.name, link)
+      const code = await rpc<string>('invite_code', { p_community: here.id })
+      const link = inviteUrl(code)
+      const text = shareMessage(here.name, link)
       const phone = typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches
       if (phone) {
         try { await navigator.share({ title: 'Zuz', text }); return }
@@ -196,7 +198,8 @@ export function ApprovalGate({ me, children }: { me: Profile; children: ReactNod
 function ApprovalDialog({ onClose }: { onClose: () => void }) {
   const [sent, setSent] = useState(false)
   const { busy, error, run } = useAction()
-  const nudge = () => run(async () => { await rpc('nudge_admins'); setSent(true) })
+  const here = useHere()
+  const nudge = () => run(async () => { await rpc('nudge_admins', { p_community: here.id }); setSent(true) })
   return (
     <Dialog title="Waiting for approval" onClose={onClose}>
       <p style={{ fontSize: 18 }}>{APPROVAL_MSG}</p>

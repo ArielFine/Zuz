@@ -58,7 +58,17 @@ export const methodFor = (c: Currency, s: { usd_method: Method; ils_method: Meth
 export interface Profile {
   id: string; community_id: string; display_name: string; area: string | null
   role: 'pending' | 'member' | 'admin' | 'banned'
+  /** For the current community: how they joined. 'browse' + pending sees nothing until approved. */
+  via?: 'invite' | 'browse' | 'created'
 }
+/** One row per community a person is in, with their role there. */
+export interface Membership {
+  community_id: string; role: Profile['role']; via: 'invite' | 'browse' | 'created'; joined_at: string
+  communities: { name: string; description: string | null; listed: boolean } | null
+}
+/** Unverified people who asked from Browse can't see the community until an admin approves them. */
+export const canSee = (m: Pick<Membership, 'role' | 'via'>) =>
+  m.role === 'member' || m.role === 'admin' || (m.role === 'pending' && m.via === 'invite')
 /** A US account (routing number) for dollars, or an Israeli one (branch) for shekels. */
 export interface BankDetails {
   user_id?: string; currency: Currency; holder: string; bank: string
@@ -86,7 +96,7 @@ export interface Swap {
   id: string; request_id: string; requester: string; taker: string; want: Currency
   requester_gets: number; taker_gets: number; rate: number; usd_method: Method; ils_method: Method; tier: Tier
   rounds: number; first_sender: string; status: 'active' | 'done' | 'disputed' | 'cancelled'
-  created_at: string; swap_steps: Step[]
+  created_at: string; swap_steps: Step[]; community_id: string
   requester_p: { display_name: string } | null; taker_p: { display_name: string } | null
 }
 
@@ -122,3 +132,11 @@ export function ago(iso: string): string {
   const d = Math.floor(s / 86400)
   return d === 1 ? 'yesterday' : `${d} days ago`
 }
+
+export const FEEDBACK_KINDS = { broke: 'Something broke', idea: 'Idea', looks: 'How it looks' } as const
+export type FeedbackKind = keyof typeof FEEDBACK_KINDS
+export const REPORT_REASONS = {
+  no_show: "Didn't honour a swap", fake: 'Posting fake requests', scam: 'Looks like a scammer',
+  not_member: "Doesn't belong in this community", admin: 'A problem with an admin', other: 'Something else',
+} as const
+export type ReportReason = keyof typeof REPORT_REASONS
